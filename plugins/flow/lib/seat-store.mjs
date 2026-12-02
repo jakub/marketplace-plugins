@@ -117,8 +117,11 @@ export function parseTag(prompt) {
 
 // The provenance line T3 0.1.11 puts ahead of a delegate_task task when it delivers the task to the
 // child, followed by one empty line. T3's store keeps the task without it, so only the child's
-// prompt hook strips it. Read from Claude and Codex seat transcripts, 2026-11-20.
-const T3_BANNER = /^\[T3 Code: the agent in T3 thread "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" sent this message, not the user\.\]\n\n/
+// prompt hook strips it. Read from Claude and Codex seat transcripts, 2026-11-20. The thread id is
+// opaque: a UUID for a UI thread, `mcp:launch:<hex>` for a launched one and a percent-encoded
+// `thread:delegated-task:...` id for a delegated child (seen 2026-12-02), so any id without a
+// quote or whitespace is accepted.
+const T3_BANNER = /^\[T3 Code: the agent in T3 thread "[^"\s]+" sent this message, not the user\.\]\n\n/
 
 /**
  * parseTag for a prompt as the host delivered it to the child: one exact T3 provenance banner and

@@ -57,16 +57,24 @@ const cases = {
     assert.deepEqual(store.parseDeliveredTag(`${tag}\nbody`), { id }, 'no banner')
     assert.deepEqual(store.parseDeliveredTag(`${banner}\n\nplain prompt`), null, 'banner with no tag')
     assert.deepEqual(store.parseDeliveredTag(`${banner}\n\n${tag}\nbody\n${store.seatTag(other)}`), VOID, 'banner, tag, second tag')
+    for (const thread of [
+      'mcp:launch:3ca450ee679736a18464c4e05fb9144f8d1cf51b7daa805fdd035ab2b36b997e',
+      `thread:delegated-task:command%3Amcp%3A${randomUUID()}%3Adelegate-task%3A${randomUUID()}`,
+      randomUUID().toUpperCase(),
+    ]) {
+      const launched = `[T3 Code: the agent in T3 thread "${thread}" sent this message, not the user.]`
+      assert.deepEqual(store.parseDeliveredTag(`${launched}\n\n${tag}\nWorktree: none`), { id }, `banner from ${thread}`)
+    }
     for (const near of [
       `${banner}\n${tag}`, `${banner}\n\n\n${tag}`, `${banner}\n\n${banner}\n\n${tag}`, ` ${banner}\n\n${tag}`, `${banner}\r\n\r\n${tag}`,
-      `[T3 Code: the agent in T3 thread "${randomUUID().toUpperCase()}" sent this message, not the user.]\n\n${tag}`,
-      `[T3 Code: the agent in T3 thread "not-a-uuid" sent this message, not the user.]\n\n${tag}`,
+      `[T3 Code: the agent in T3 thread "" sent this message, not the user.]\n\n${tag}`,
+      `[T3 Code: the agent in T3 thread "two words" sent this message, not the user.]\n\n${tag}`,
       `[T3 Code: the user in T3 thread "${randomUUID()}" sent this message.]\n\n${tag}`,
       `please\n\n${tag}`,
     ]) {
       assert.deepEqual(store.parseDeliveredTag(near), DISPLACED(id), JSON.stringify(near))
     }
-    ok('parseDeliveredTag drops exactly one T3 provenance banner and its empty line before reading line 1; a near-miss banner or any other prefix still voids')
+    ok('parseDeliveredTag drops exactly one T3 provenance banner, whatever its thread id, and its empty line before reading line 1; a near-miss banner or any other prefix still voids')
   },
 
   'store-schema-path': () => {
