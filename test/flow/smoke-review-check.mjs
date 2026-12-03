@@ -101,11 +101,13 @@ const TEXT = ['a.txt', 'gone.txt', 'moved.txt', 'old.txt', 'src/new.txt']
   assert.deepEqual(r.report.unaccounted, [])
   ok('a path listed only under partial is insufficient')
 }
-{
-  const r = run(dir, base, head, result([...TEXT], [], ['a.txt']))
-  assert.equal(r.status, 0, 'a path read in full also listed as unopened is still read')
-  ok('read wins when a path is under read and another list')
+for (const [list, contradicted] of [['unopened', result([...TEXT], [], ['a.txt'])], ['partial', result([...TEXT], ['./a.txt (first hunk only)'], [])]]) {
+  const r = run(dir, base, head, contradicted)
+  assert.equal(r.status, 1, `a path under read and ${list} passed`)
+  assert.deepEqual(r.report.insufficient, ['a.txt'])
+  assert.deepEqual(r.report.unaccounted, [])
 }
+ok('a path listed under read and also under partial or unopened is insufficient')
 {
   const r = run(dir, base, head, result(['a.txt', 'src/new.txt', 'gone.txt']))
   assert.deepEqual([...r.report.unaccounted].sort(), ['moved.txt', 'old.txt'])
@@ -134,6 +136,31 @@ const TEXT = ['a.txt', 'gone.txt', 'moved.txt', 'old.txt', 'src/new.txt']
   assert.equal(r.report.base, base)
   assert.equal(r.report.head, head)
   ok('revisions resolve to SHAs')
+}
+{
+  const attrs = repo('attributes')
+  put(attrs, 'lib/guard.mjs', 'export const a = 1\n')
+  put(attrs, 'notes.txt', 'one\n')
+  const before = commit(attrs, 'base')
+  put(attrs, '.gitattributes', '*.mjs binary\nnotes.txt -diff\n')
+  put(attrs, 'lib/guard.mjs', 'export const a = 2\n')
+  put(attrs, 'lib/new.mjs', 'export const b = 1\n')
+  put(attrs, 'notes.txt', 'two\n')
+  put(attrs, 'shot.png', PNG)
+  const after = commit(attrs, 'mark the source binary')
+  const SOURCE = ['.gitattributes', 'lib/guard.mjs', 'lib/new.mjs', 'notes.txt']
+  const skipped = run(attrs, before, after, result(['.gitattributes']))
+  assert.equal(skipped.status, 1, 'a head that marks its source binary passed with the source unread')
+  assert.deepEqual([...skipped.report.unaccounted].sort(), ['lib/guard.mjs', 'lib/new.mjs', 'notes.txt'])
+  assert.deepEqual(skipped.report.binary, ['shot.png'])
+  const read = run(attrs, before, after, result(SOURCE))
+  assert.equal(read.status, 0, read.stderr)
+  assert.deepEqual([...read.report.expected].sort(), SOURCE)
+  const globalAttributes = join(TMP, 'global-attributes')
+  writeFileSync(globalAttributes, '*.txt binary\n')
+  git(attrs, 'config', 'core.attributesFile', globalAttributes)
+  assert.deepEqual([...run(attrs, before, after, result(['.gitattributes'])).report.unaccounted].sort(), ['lib/guard.mjs', 'lib/new.mjs', 'notes.txt'])
+  ok('a .gitattributes in the head, or a core.attributesFile, that marks source binary or -diff does not take it out of the required set, and a real binary stays out')
 }
 for (const [label, value] of [
   ['no coverage', { findings: [] }],

@@ -10,9 +10,14 @@
 // The expected set is `git diff --numstat -z --no-renames <base> <head>` at the two revisions
 // resolved to SHAs, so a rename expects both its old and new path and a deletion is a path.
 // A numstat row of `-\t-` is a binary file: it is reported under `binary`, outside the required set.
+// git decides that from the file's bytes. The diff reads no `.gitattributes` (an empty tree as
+// --attr-source) and no global or system attributes file, because a `.gitattributes` in the
+// reviewed change that marks source `binary` or `-diff` would otherwise take it out of the
+// required set. git still reads `$GIT_DIR/info/attributes`, which no commit can change.
+// --attr-source needs git 2.40; an older git fails the diff, and that is exit 2.
 // Each expected text path lands in exactly one of three places:
-//   read          listed under coverage.read            accounted for
-//   insufficient  listed only under partial or unopened never counts as reviewed
+//   read          listed under coverage.read alone      accounted for
+//   insufficient  listed under partial or unopened      never counts as reviewed, whatever read says
 //   unaccounted   listed nowhere
 //
 // A coverage entry is made repository-relative first (an absolute path inside the repo, a leading
@@ -46,8 +51,8 @@ function parseArgs(argv) {
   return out
 }
 
-function git(cwd, args) {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+function git(cwd, args, options = [], env = process.env) {
+  return execFileSync('git', [...options, '-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env })
 }
 
 export function diffPaths(numstat) {
@@ -93,9 +98,8 @@ export function classify(result, root, text) {
   const unaccounted = []
   const insufficient = []
   for (const file of text) {
-    if (read.has(file)) continue
     if (partial.has(file) || unopened.has(file)) insufficient.push(file)
-    else unaccounted.push(file)
+    else if (!read.has(file)) unaccounted.push(file)
   }
   return { unaccounted, insufficient }
 }
@@ -108,7 +112,9 @@ function main() {
     root = git(repo, ['rev-parse', '--show-toplevel']).trim()
     base = git(root, ['rev-parse', '--verify', `${args.base}^{commit}`]).trim()
     head = git(root, ['rev-parse', '--verify', `${args.head}^{commit}`]).trim()
-    numstat = git(root, ['diff', '--no-ext-diff', '--numstat', '-z', '--no-renames', base, head])
+    const emptyTree = git(root, ['hash-object', '-t', 'tree', '--stdin']).trim()
+    numstat = git(root, ['diff', '--no-ext-diff', '--numstat', '-z', '--no-renames', base, head],
+      [`--attr-source=${emptyTree}`, '-c', 'core.attributesFile=/dev/null'], { ...process.env, GIT_ATTR_NOSYSTEM: '1' })
   } catch (error) {
     die(`git could not produce the diff: ${String(error.stderr ?? error.message).split('\n')[0]}`)
   }
