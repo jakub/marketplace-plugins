@@ -26,7 +26,12 @@ Setup changes the current repository and its GitHub labels. It installs nothing 
 4. **ADRs.** Create `docs/adr/` with a `0000-template.md`.
 5. **Labels.** Run the `labels` subcommand.
 6. **Known flakes.** Create an empty `.github/known-flakes.txt`. The merge gate reads it from the base branch, never from the PR: one entry per line, a bare check name or `check-name:test_name`, naming what the repo merges through on purpose.
-7. **Merge enforcement.** Create `.flow/managed` with one line that says the file opts the repository into flow's merge guard. Once it's committed, every host's guards deny a raw pull request merge (both shell commands and `pull_request_merge`) and name `scripts/land-merge.mjs`. The guards read the file from the commit at `HEAD`, so an uncommitted file enrolls nothing. Commit it with the rest of setup. Pushing that commit is the user's call.
+7. **Merge enforcement.** `.flow/managed` is the user's file to create. On every host, flow's protected-file guard denies a tool call that writes it, because a session that could write the marker could also remove it and opt the repository out. Give the user this to run:
+   ```sh
+   mkdir -p .flow && echo "This file opts the repository into flow's merge guard." > .flow/managed
+   git add .flow/managed && git commit -m "chore: opt into flow's merge guard" -- .flow/managed
+   ```
+   Once it's committed, every host's guards deny a raw pull request merge (both shell commands and `pull_request_merge`) and name `scripts/land-merge.mjs`. The guards read the file from the commit at `HEAD`, so an uncommitted file enrolls nothing. Pushing that commit is the user's call.
 8. **Report** a checklist: what you created, what already conformed, and what needs the user's call. Name every file that is still uncommitted. Report merge enforcement as on only when `git ls-tree --name-only HEAD -- .flow/managed` prints the path. Otherwise report it as pending until `.flow/managed` is committed.
 
 ## The doc stack
