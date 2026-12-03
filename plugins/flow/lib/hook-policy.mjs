@@ -192,11 +192,13 @@ export function publishReason(command) {
 // origin of the session's directory, owner and repository compared without case, and a host too
 // when the name carries one. A directory with no origin that reads as a repository cannot vouch
 // for any name. The names read are T3's `repository` argument, the value of -R or --repo on a
-// `gh pr merge`, and a pull request URL that is its selector: the first word after `merge` that
+// `gh pr merge`, a literal `GH_REPO=<value>` word ahead of that gh in its own segment, bare or
+// behind `env`, and a pull request URL that is its selector: the first word after `merge` that
 // is no option and no value of an option in MERGE_VALUED. A URL in a --body or a --subject is
 // prose, and names nothing. A `)` that closes a subshell ends a name, as in the charter's
-// `(cd $WT && gh pr merge 12 -R o/r)`. Not read: GH_REPO, which the environment can set where no
-// command shows it, and the path of a `gh api` call, where a GET is a read.
+// `(cd $WT && gh pr merge 12 -R o/r)`. Not read: a GH_REPO the environment already holds or an
+// earlier command exports, which no merge command shows, and the path of a `gh api` call, where
+// a GET is a read.
 const GH = String.raw`${START}(?:\S*/)?gh\s+(?:\S+\s+)*?`
 const REPO_FLAG = String.raw`(?:-R\S+|--repo=\S*|(?:-R|--repo)(?:\s+[^-\s]\S*)?)\s+`
 const PR_MERGE = new RegExp(`${GH}pr\\s+(?:${REPO_FLAG})*merge(?=[\\s)]|$)`)
@@ -206,6 +208,12 @@ const GRAPHQL_MERGE = /\bmergePullRequest\b/
 const REPO_VALUE = /(?:^|\s)(?:-R=?|--repo=|(?:-R|--repo)\s+)([^\s)]+)/g
 const MERGE_VALUED = new Set(['-R', '--repo', '-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit'])
 const PR_URL = /^https?:\/\/([^/\s]+\/[^/\s]+\/[^/\s]+)\/pull\/\d+/
+const GH_REPO_WORD = /^GH_REPO=(.+)$/s
+
+function prefixRepositories(held, unquote) {
+  const words = held.slice(0, PR_MERGE.exec(held)?.index).split(/[\s(]+/).filter(Boolean).map(unquote)
+  return words.map((word) => GH_REPO_WORD.exec(word)?.[1]).filter((value) => value !== undefined)
+}
 
 function selectorRepository(held, unquote) {
   const merge = PR_MERGE.exec(held)
@@ -224,6 +232,7 @@ function mergeShapes(command) {
     if (PR_MERGE.test(bare)) {
       found.add('it runs `gh pr merge`')
       for (const [, value] of held.matchAll(REPO_VALUE)) targets.push(unquote(value))
+      targets.push(...prefixRepositories(held, unquote))
       const selected = selectorRepository(held, unquote)
       if (selected !== undefined) targets.push(selected)
     }

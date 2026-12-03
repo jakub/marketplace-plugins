@@ -268,18 +268,34 @@ for (const [name, command] of [
   ['a pull request URL after options that take a value', `gh pr merge --match-head-commit ${SHA} -b "body" -t subject https://github.com/jakub/x/pull/12`],
   ['a pull request URL that closes a subshell', '(cd $WT && gh pr merge https://github.com/jakub/x/pull/12)'],
   ['a pull request URL as the inline value chain of env -S', 'env -Sgh pr merge https://github.com/jakub/x/pull/12'],
+  ['a GH_REPO= prefix', 'GH_REPO=jakub/x gh pr merge 12'],
+  ['a GH_REPO= prefix behind env', 'env GH_REPO=jakub/x gh pr merge 12 --squash'],
+  ['a quoted GH_REPO= value', 'GH_REPO="jakub/x" gh pr merge 12'],
+  ['a quoted GH_REPO= word behind env', 'env "GH_REPO=jakub/x" gh pr merge 12'],
+  ['a GH_REPO= value from a variable', 'GH_REPO="$REPO" gh pr merge 12'],
+  ['a GH_REPO= prefix among other assignments', 'GH_TOKEN=x GH_REPO=jakub/x GH_PAGER=cat gh pr merge 12'],
+  ['a GH_REPO= prefix in a subshell after a cd', '(cd $WT && GH_REPO=jakub/x gh pr merge 12)'],
+  ['a GH_REPO= prefix in a shell string', 'bash -c "GH_REPO=jakub/x gh pr merge 12"'],
+  ['a GH_REPO= prefix ahead of a path-qualified gh', 'GH_REPO=jakub/x /usr/bin/gh pr merge 12'],
+  ['a GH_REPO= prefix on another host', 'GH_REPO=github.example.com/someone/x gh pr merge 12'],
+  ['a GH_REPO= prefix that disagrees with -R', 'GH_REPO=jakub/x gh pr merge 12 -R someone/x'],
 ]) {
   answers('deny', command, `${name}, from a plain checkout of another repository`, { cwd: plain })
   deniesWith(command, ELSEWHERE, `${name}: the denial says to merge from the target's checkout`, { cwd: plain })
 }
 deniesWith('gh pr merge 12 -R jakub/x', 'this merge names the repository "jakub/x", and this session\'s directory is a checkout of someone/x.', 'the denial names the target and this checkout\'s origin', { cwd: plain })
-for (const command of ['gh pr merge 12 -Rjakub/x', 'gh -Rjakub/x pr merge 12', '(cd $WT && gh pr merge 12 -R jakub/x)', '(cd $WT && gh pr merge 12 -R "jakub/x")', '( (gh pr merge 12 --repo=jakub/x) )']) {
+for (const command of [
+  'gh pr merge 12 -Rjakub/x', 'gh -Rjakub/x pr merge 12', '(cd $WT && gh pr merge 12 -R jakub/x)', '(cd $WT && gh pr merge 12 -R "jakub/x")', '( (gh pr merge 12 --repo=jakub/x) )',
+  'GH_REPO=jakub/x gh pr merge 12', 'env GH_REPO="jakub/x" gh pr merge 12', '(GH_REPO=jakub/x gh pr merge 12)',
+]) {
   deniesWith(command, 'this merge names the repository "jakub/x", and this session\'s directory is a checkout of someone/x.', `the denial names the target as written, with no parenthesis: ${command}`, { cwd: plain })
 }
-deniesWith('gh pr merge 12 -R someone/else', ELSEWHERE, 'a managed checkout does not vouch for another repository either', { cwd: managed })
-for (const [host, script] of HOSTS) {
-  const reason = run(script, 'gh pr merge 12 -R someone/else', { cwd: managed })?.permissionDecisionReason ?? ''
-  check(`and that denial is not the managed one (${host})`, reason !== '' && !reason.includes(EXECUTOR), reason)
+for (const command of ['gh pr merge 12 -R someone/else', 'GH_REPO=someone/else gh pr merge 12']) {
+  deniesWith(command, ELSEWHERE, `a managed checkout does not vouch for another repository either: ${command}`, { cwd: managed })
+  for (const [host, script] of HOSTS) {
+    const reason = run(script, command, { cwd: managed })?.permissionDecisionReason ?? ''
+    check(`and that denial is not the managed one (${host}): ${command}`, reason !== '' && !reason.includes(EXECUTOR), reason)
+  }
 }
 for (const cwd of [rootless, join(tmp, 'nowhere')]) {
   deniesWith('gh pr merge 12 -R jakub/x', 'this session\'s directory has no origin remote that reads as a repository', `a directory with no origin vouches for no target (${cwd.slice(tmp.length + 1)})`, { cwd })
@@ -303,10 +319,21 @@ for (const [name, command] of [
   ['another repository\'s pull request URL in --body-file, -F and --author-email', 'gh pr merge 12 --body-file https://github.com/jakub/x/pull/3 -F https://github.com/jakub/x/pull/4 --author-email https://github.com/jakub/x/pull/5'],
   ['another repository\'s pull request URL behind --match-head-commit', `gh pr merge --match-head-commit https://github.com/jakub/x/pull/3 12`],
   ['its own pull request URL and another\'s in the body', 'gh pr merge https://github.com/someone/x/pull/12 --body "reverts https://github.com/jakub/x/pull/3"'],
+  ['its own origin as a GH_REPO= prefix', 'GH_REPO=someone/x gh pr merge 12'],
+  ['its own origin as a GH_REPO= prefix behind env, in another case', 'env GH_REPO=Someone/X gh pr merge 12 --squash'],
+  ['its own origin as a quoted GH_REPO= prefix with the host', 'GH_REPO="github.com/someone/x" gh pr merge 12'],
+  ['another repository as a GH_REPO= prefix on a read', 'GH_REPO=jakub/x gh pr view 12'],
+  ['another repository\'s GH_REPO= in --body', 'gh pr merge 12 --body "GH_REPO=jakub/x"'],
+  ['another repository\'s GH_REPO= as the value of -t', 'gh pr merge 12 -t GH_REPO=jakub/x'],
+  ['another repository\'s GH_REPO= on the command before the merge', 'GH_REPO=jakub/x gh pr view 12 && gh pr merge 12'],
+  ['another prefix whose name ends in GH_REPO', 'MY_GH_REPO=jakub/x gh pr merge 12'],
+  ['an empty GH_REPO= prefix', 'GH_REPO= gh pr merge 12'],
 ]) answers('pass', command, `a plain checkout merging with ${name}`, { cwd: plain })
 answers('pass', MERGE, 'a plain checkout with no origin and a merge that names no repository', { cwd: rootless })
 answers('deny', 'gh pr merge 12 -R JAKUB/x', 'a managed checkout named in another case is still managed')
 deniesWith('gh pr merge 12 -R JAKUB/x', EXECUTOR, 'and gets the managed denial')
+deniesWith('GH_REPO=jakub/x gh pr merge 12', EXECUTOR, 'and so does a merge that names the managed checkout in a GH_REPO= prefix')
+answers('pass', `GH_REPO=someone/else node ${EXECUTOR} 12 ${SHA}`, 'the executor behind a GH_REPO= prefix is still no merge command')
 
 rmSync(tmp, { recursive: true, force: true })
 console.log(bad === 0 ? '\npublish-guard: ALL PASS' : `\npublish-guard: ${bad} FAILURE(S)`)

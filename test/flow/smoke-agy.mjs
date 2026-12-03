@@ -258,10 +258,15 @@ try {
     denied(shell('env -Sgh pr merge 12', managed), /land-merge\.mjs/, 'a merge as the inline value of env -S, in a managed repo')
     denied(shell('gh pr merge 12 --body "see https://github.com/someone/else/pull/3"', managed), /land-merge\.mjs/, 'a merge whose body holds another repository\'s pull request URL, in a managed repo')
     for (const line of ['gh pr merge 12 --body "see https://github.com/someone/else/pull/3"', '(cd $WT && gh pr merge 12 -R o/r)', 'gh pr merge 12 -Ro/r']) allowed(shell(line, plain), `${line} in a plain repo`)
-    for (const line of ['gh pr merge 12 -R someone/else', 'gh pr --repo someone/else merge 12', 'gh pr merge https://github.com/someone/else/pull/12', 'gh pr merge 12 -Rsomeone/else', 'gh pr -Rsomeone/else merge 12', '(cd $WT && gh pr merge 12 -R someone/else)']) {
+    for (const line of [
+      'gh pr merge 12 -R someone/else', 'gh pr --repo someone/else merge 12', 'gh pr merge https://github.com/someone/else/pull/12', 'gh pr merge 12 -Rsomeone/else', 'gh pr -Rsomeone/else merge 12', '(cd $WT && gh pr merge 12 -R someone/else)',
+      'GH_REPO=someone/else gh pr merge 12', 'env GH_REPO="someone/else" gh pr merge 12 --squash',
+    ]) {
       for (const dir of [plain, managed]) denied(shell(line, dir), ELSEWHERE, `${line} from ${dir === plain ? 'a plain' : 'a managed'} checkout`)
     }
     allowed(shell('gh pr merge 12 -R o/r', plain), 'gh pr merge -R <origin> in a plain repo')
+    allowed(shell('GH_REPO=o/r gh pr merge 12', plain), 'gh pr merge behind GH_REPO=<origin> in a plain repo')
+    denied(shell('GH_REPO=o/r gh pr merge 12', managed), /it runs `gh pr merge`.*land-merge\.mjs/s, 'gh pr merge behind GH_REPO=<origin> in a managed repo')
     for (const line of [`node "${EXECUTOR}" 12 ${SHA}`, `node ${EXECUTOR} 12 ${SHA} --reviewed ${SHA} --accept-flake 'ci / unit:flaky test'`, `node plugins/flow/scripts/land-merge.mjs 12 ${SHA}`]) {
       allowed(shell(line, managed), `the executor: ${line}`)
     }
