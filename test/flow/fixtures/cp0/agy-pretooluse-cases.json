@@ -495,5 +495,37 @@
         ]
       }
     }
-  ]
+  ],
+  "approvalRequired": {
+    "captured": "2026-12-02",
+    "runtimeMode": "approval-required",
+    "observed": [
+      {
+        "command": "echo flowprobe57-case=allow",
+        "hookStdout": "{\"decision\":\"allow\"}",
+        "outcome": "ran, no prompt"
+      },
+      {
+        "command": "echo flowprobe57-case=empty",
+        "hookStdout": "",
+        "outcome": "ran, no prompt"
+      },
+      {
+        "command": "echo flowprobe57-case=ask",
+        "hookStdout": "{\"decision\":\"ask\",\"reason\":\"flowprobe57 case ask\"}",
+        "outcome": "ran, no prompt"
+      },
+      {
+        "command": "touch /tmp/fp57-g-allow && echo flowprobe57-case=allow",
+        "hookStdout": "{\"decision\":\"allow\"}",
+        "outcome": "ran, no prompt"
+      },
+      {
+        "command": "touch /tmp/fp57-g-empty && echo flowprobe57-case=empty",
+        "hookStdout": "",
+        "outcome": "ran, no prompt"
+      }
+    ],
+    "reading": "No prompt appeared under approval-required for any hook answer, a write command included, so an explicit allow suppresses nothing observable on this path. The guards keep the explicit allow (decision 6) and deny where approval is needed."
+  }
 }
