@@ -1,0 +1,17 @@
+{
+  "captured": "2026-12-02",
+  "host": "codex 0.173.0 under T3 Code",
+  "event": "UserPromptSubmit",
+  "parent": "delegated",
+  "T3CODE_THREAD_ID": "<unset>",
+  "payload": {
+    "session_id": "00000000-0000-4000-8000-000000000005",
+    "turn_id": "redacted-turn_id",
+    "transcript_path": "/home/u/redacted-transcript.jsonl",
+    "cwd": "/repo",
+    "hook_event_name": "UserPromptSubmit",
+    "model": "gpt-6.1-terra",
+    "permission_mode": "default",
+    "prompt": "[T3 Code: the agent in T3 thread \"thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007\" sent this message, not the user.]\n\n<flow-child>\nThis is a CP0 probe for marketplace-plugins issue #57. Reply with the single word ok. Run no tools."
+  }
+}

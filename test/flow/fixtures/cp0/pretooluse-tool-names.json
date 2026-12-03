@@ -1,0 +1,238 @@
+{
+  "captured": "2026-12-02",
+  "claude": "Claude Code 2.1.334, delegated T3 child",
+  "codex": "codex-cli 0.173.0 exec in a disposable CODEX_HOME with a trusted PreToolUse hook; MCP server named t3-code stands in for T3's",
+  "calls": {
+    "claude": [
+      {
+        "T3CODE_THREAD_ID": "thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007",
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000008",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/repo",
+          "scratchpad_dir": "/home/u/.cache/scratch",
+          "prompt_id": "redacted-prompt_id",
+          "permission_mode": "auto",
+          "effort": {
+            "level": "low"
+          },
+          "hook_event_name": "PreToolUse",
+          "tool_name": "Agent",
+          "tool_input": {
+            "description": "flowprobe57",
+            "prompt": "flowprobe57"
+          },
+          "tool_use_id": "redacted-tool_use_id"
+        }
+      },
+      {
+        "T3CODE_THREAD_ID": "thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007",
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000008",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/repo",
+          "scratchpad_dir": "/home/u/.cache/scratch",
+          "prompt_id": "redacted-prompt_id",
+          "permission_mode": "auto",
+          "effort": {
+            "level": "low"
+          },
+          "hook_event_name": "PreToolUse",
+          "tool_name": "AskUserQuestion",
+          "tool_input": {
+            "questions": [
+              {
+                "question": "flowprobe57?",
+                "header": "probe",
+                "options": [
+                  {
+                    "label": "a",
+                    "description": "a"
+                  },
+                  {
+                    "label": "b",
+                    "description": "b"
+                  }
+                ],
+                "multiSelect": false
+              }
+            ]
+          },
+          "tool_use_id": "redacted-tool_use_id"
+        }
+      },
+      {
+        "T3CODE_THREAD_ID": "thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007",
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000008",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/repo",
+          "scratchpad_dir": "/home/u/.cache/scratch",
+          "prompt_id": "redacted-prompt_id",
+          "permission_mode": "auto",
+          "effort": {
+            "level": "low"
+          },
+          "hook_event_name": "PreToolUse",
+          "tool_name": "mcp__t3-code__pull_request_merge",
+          "tool_input": {
+            "repository": "flowprobe57/none",
+            "number": 1,
+            "expectedHeadSha": "0000000000000000000000000000000000000000"
+          },
+          "tool_use_id": "redacted-tool_use_id",
+          "mcp_server": {
+            "name": "t3-code",
+            "source": "dynamic"
+          }
+        }
+      },
+      {
+        "T3CODE_THREAD_ID": "thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007",
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000008",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/repo",
+          "scratchpad_dir": "/home/u/.cache/scratch",
+          "prompt_id": "redacted-prompt_id",
+          "permission_mode": "auto",
+          "effort": {
+            "level": "low"
+          },
+          "hook_event_name": "PreToolUse",
+          "tool_name": "mcp__t3-code__delegate_task",
+          "tool_input": {
+            "task": "flowprobe57",
+            "runtimeMode": "auto"
+          },
+          "tool_use_id": "redacted-tool_use_id",
+          "mcp_server": {
+            "name": "t3-code",
+            "source": "dynamic"
+          }
+        }
+      }
+    ],
+    "codex": [
+      {
+        "T3CODE_THREAD_ID": null,
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000009",
+          "turn_id": "redacted-turn_id",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/home/u/.cache/scratch",
+          "hook_event_name": "PreToolUse",
+          "model": "gpt-6.1-terra",
+          "permission_mode": "bypassPermissions",
+          "tool_name": "Bash",
+          "tool_input": {
+            "command": "echo one"
+          },
+          "tool_use_id": "redacted-tool_use_id"
+        }
+      },
+      {
+        "T3CODE_THREAD_ID": null,
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000009",
+          "turn_id": "redacted-turn_id",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/home/u/.cache/scratch",
+          "hook_event_name": "PreToolUse",
+          "model": "gpt-6.1-terra",
+          "permission_mode": "bypassPermissions",
+          "tool_name": "Bash",
+          "tool_input": {
+            "command": "echo DENYME"
+          },
+          "tool_use_id": "redacted-tool_use_id"
+        }
+      },
+      {
+        "T3CODE_THREAD_ID": null,
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000009",
+          "turn_id": "redacted-turn_id",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/home/u/.cache/scratch",
+          "hook_event_name": "PreToolUse",
+          "model": "gpt-6.1-terra",
+          "permission_mode": "bypassPermissions",
+          "tool_name": "mcp__t3_code__pull_request_merge",
+          "tool_input": {
+            "note": "x"
+          },
+          "tool_use_id": "redacted-tool_use_id"
+        }
+      },
+      {
+        "T3CODE_THREAD_ID": null,
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000009",
+          "turn_id": "redacted-turn_id",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/home/u/.cache/scratch",
+          "hook_event_name": "PreToolUse",
+          "model": "gpt-6.1-terra",
+          "permission_mode": "bypassPermissions",
+          "tool_name": "mcp__t3_code__pull_request_merge",
+          "tool_input": {
+            "note": "DENYME"
+          },
+          "tool_use_id": "redacted-tool_use_id"
+        }
+      },
+      {
+        "T3CODE_THREAD_ID": null,
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000009",
+          "turn_id": "redacted-turn_id",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/home/u/.cache/scratch",
+          "hook_event_name": "PreToolUse",
+          "model": "gpt-6.1-terra",
+          "permission_mode": "bypassPermissions",
+          "tool_name": "collaborationspawn_agent",
+          "tool_input": {
+            "task_name": "probe",
+            "message": "<encrypted by codex>"
+          },
+          "tool_use_id": "redacted-tool_use_id"
+        }
+      },
+      {
+        "T3CODE_THREAD_ID": null,
+        "payload": {
+          "session_id": "00000000-0000-4000-8000-000000000009",
+          "turn_id": "redacted-turn_id",
+          "transcript_path": "/home/u/redacted-transcript.jsonl",
+          "cwd": "/home/u/.cache/scratch",
+          "hook_event_name": "PreToolUse",
+          "model": "gpt-6.1-terra",
+          "permission_mode": "bypassPermissions",
+          "tool_name": "request_user_input",
+          "tool_input": {
+            "questions": [
+              {
+                "header": "Probe",
+                "id": "probe",
+                "question": "DENYME?",
+                "options": [
+                  {
+                    "label": "Yes (Recommended)",
+                    "description": "Yes."
+                  },
+                  {
+                    "label": "No",
+                    "description": "No."
+                  }
+                ]
+              }
+            ]
+          },
+          "tool_use_id": "redacted-tool_use_id"
+        }
+      }
+    ]
+  }
+}
