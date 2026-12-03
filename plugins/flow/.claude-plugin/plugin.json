@@ -5,6 +5,12 @@
   "author": {
     "name": "jakub"
   },
+  "hooks": "./hooks/claude.json",
+  "agents": [
+    "./claude/agents/implementer.md",
+    "./claude/agents/reader.md",
+    "./claude/agents/bridge.md"
+  ],
   "mcpServers": {
     "flow_delegate": {
       "command": "node",

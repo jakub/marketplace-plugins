@@ -138,7 +138,7 @@ try {
     ok('a delegated child\'s session with a broken charter exits 0 with empty stdout and a stderr diagnostic')
   }
 
-  for (const [file, variable, host] of [['hooks.json', 'CLAUDE_PLUGIN_ROOT', 'claude'], ['codex.json', 'PLUGIN_ROOT', 'codex']]) {
+  for (const [file, variable, host] of [['claude.json', 'CLAUDE_PLUGIN_ROOT', 'claude'], ['codex.json', 'PLUGIN_ROOT', 'codex']]) {
     const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', file), 'utf8'))
     const commands = (event) => (hooks[event] ?? []).flatMap((group) => group.hooks.map((hook) => hook.command))
       .filter((command) => command.includes('inject-charter.mjs'))
@@ -174,7 +174,7 @@ try {
   // answer schema while the whole context stays within 6000 bytes, which no tokenizer counts as
   // more than 6000 tokens, so the prompt hook asks for more than the default.
   const promptLimit = { claude: {}, codex: { additionalContextLimit: 6000 } }
-  for (const [file, variable, host, matcher] of [['hooks.json', 'CLAUDE_PLUGIN_ROOT', 'claude', '*'], ['codex.json', 'PLUGIN_ROOT', 'codex', '.*']]) {
+  for (const [file, variable, host, matcher] of [['claude.json', 'CLAUDE_PLUGIN_ROOT', 'claude', '*'], ['codex.json', 'PLUGIN_ROOT', 'codex', '.*']]) {
     const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', file), 'utf8'))
     const command = (mode) => `node "\${${variable}}/hooks/scripts/seat-guard.mjs" ${mode} ${host}`
     const seatGroups = (event) => (hooks[event] ?? []).filter((group) => group.hooks.some((hook) => hook.command.includes('seat-guard.mjs')))
@@ -190,16 +190,16 @@ try {
   }
 
   // The elicitation guard is Claude-only: Codex 0.164.0 has no Elicitation event, so it registers nowhere in codex.json.
-  const claudeHooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks
+  const claudeHooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'claude.json'), 'utf8')).hooks
   assert.deepEqual(claudeHooks.Elicitation, [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/elicitation-guard.mjs"', timeout: 5 }] }])
   assert.equal(codexHooks.Elicitation, undefined, 'hooks/codex.json registers an Elicitation event')
-  for (const [file, hooks] of [['hooks.json', claudeHooks], ['codex.json', codexHooks]]) {
+  for (const [file, hooks] of [['claude.json', claudeHooks], ['codex.json', codexHooks]]) {
     for (const event of Object.keys(hooks).filter((name) => file === 'codex.json' || name !== 'Elicitation')) {
       const found = (hooks[event] ?? []).some((group) => group.hooks.some((hook) => hook.command.includes('elicitation-guard.mjs')))
       assert.equal(found, false, `hooks/${file} registers the elicitation guard on ${event}`)
     }
   }
-  ok('hooks/hooks.json registers the elicitation guard on Elicitation alone, with no matcher; hooks/codex.json registers none')
+  ok('hooks/claude.json registers the elicitation guard on Elicitation alone, with no matcher; hooks/codex.json registers none')
 
   const seat = seatPayload(charter)
   for (const host of ['claude', 'codex']) {

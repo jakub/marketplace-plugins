@@ -852,14 +852,14 @@ try {
     const to = text.indexOf(`\n${END}`)
     return from > START.length && to >= from ? text.slice(from, to) : null
   }
-  const reader = readFileSync(join(PLUGIN, 'agents', 'reader.md'), 'utf8')
-  assert.equal(readerBlock(reader), REVIEW_INSTRUCTION, 'agents/reader.md drifted from REVIEW_INSTRUCTION')
+  const reader = readFileSync(join(PLUGIN, 'claude', 'agents', 'reader.md'), 'utf8')
+  assert.equal(readerBlock(reader), REVIEW_INSTRUCTION, 'claude/agents/reader.md drifted from REVIEW_INSTRUCTION')
   assert.notEqual(readerBlock(reader.replace('adversarial code reviewer', 'friendly code reviewer')), REVIEW_INSTRUCTION, 'a changed word passed')
   assert.equal(readerBlock(reader.replace(START, '')), null, 'a missing start marker passed')
   assert.equal(readerBlock(reader.replace(END, '')), null, 'a missing end marker passed')
   assert.equal(readerBlock(`${reader}\n${START}\n${REVIEW_INSTRUCTION}\n${END}\n`), null, 'a duplicated block passed')
   assert.equal(readerBlock(reader.replace(START, 'x').replace(END, START).replace(/^x$/m, END)), null, 'markers out of order passed')
-  ok('the reviewer instruction lives in schema.mjs alone, reaches both providers once after the pinned refs, carries every required clause and neither banned phrase, and agents/reader.md holds it byte for byte')
+  ok('the reviewer instruction lives in schema.mjs alone, reaches both providers once after the pinned refs, carries every required clause and neither banned phrase, and claude/agents/reader.md holds it byte for byte')
 
   const schema = { type: 'object', additionalProperties: false, required: ['answer'], properties: { answer: { type: 'string' } } }
   for (const client of [claudeHost, codexHost]) {

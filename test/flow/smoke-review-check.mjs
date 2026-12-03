@@ -3,7 +3,7 @@
 // real temp git repos. It covers a clean pass, missed paths, an all-`unopened` and a `partial`-only
 // result (both insufficient), binary files set apart, a rename (old and new path both expected), a
 // deletion, a schema-invalid result and a run with no --result (stdin is never read). It also holds
-// the marked block in agents/reader.md byte for byte to REVIEW_INSTRUCTION.
+// the marked block in claude/agents/reader.md byte for byte to REVIEW_INSTRUCTION.
 //
 // Run: node test/flow/smoke-review-check.mjs
 import assert from 'node:assert/strict'
@@ -171,11 +171,11 @@ const readerBlock = (text) => {
   const to = text.indexOf(`\n${END}`)
   return from > START.length && to >= from ? text.slice(from, to) : null
 }
-const reader = readFileSync(join(PLUGIN, 'agents', 'reader.md'), 'utf8')
-assert.equal(readerBlock(reader), REVIEW_INSTRUCTION, 'agents/reader.md drifted from REVIEW_INSTRUCTION')
+const reader = readFileSync(join(PLUGIN, 'claude', 'agents', 'reader.md'), 'utf8')
+assert.equal(readerBlock(reader), REVIEW_INSTRUCTION, 'claude/agents/reader.md drifted from REVIEW_INSTRUCTION')
 assert.notEqual(readerBlock(reader.replace('adversarial code reviewer', 'friendly code reviewer')), REVIEW_INSTRUCTION, 'a changed word passed')
 assert.equal(readerBlock(reader.replace(START, '')), null, 'a missing start marker passed')
 assert.equal(readerBlock(reader.replace(END, '')), null, 'a missing end marker passed')
 assert.equal(readerBlock(`${reader}\n${START}\n${REVIEW_INSTRUCTION}\n${END}\n`), null, 'a duplicated block passed')
 assert.equal(readerBlock(reader.replace(START, 'x').replace(END, START).replace(/^x$/m, END)), null, 'markers out of order passed')
-ok('agents/reader.md holds REVIEW_INSTRUCTION byte for byte')
+ok('claude/agents/reader.md holds REVIEW_INSTRUCTION byte for byte')

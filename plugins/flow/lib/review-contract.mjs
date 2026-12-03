@@ -1,6 +1,6 @@
 // The review contract: what a reviewer is told (REVIEW_INSTRUCTION), the shape of one finding
 // (FINDINGS_SCHEMA, BASIS) and the shape of the result file a reviewer writes (RESULT_SCHEMA). The
-// marked block in agents/reader.md is held byte for byte to REVIEW_INSTRUCTION by
+// marked block in claude/agents/reader.md is held byte for byte to REVIEW_INSTRUCTION by
 // test/flow/smoke-review-check.mjs. The instruction names no SHAs and no answer format, because
 // each brief pins its own refs and names its own result path. scripts/review-check.mjs reads a
 // result against RESULT_SCHEMA and the pinned diff. This file imports nothing from the repository.

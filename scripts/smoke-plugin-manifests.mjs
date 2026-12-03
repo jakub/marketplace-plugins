@@ -84,8 +84,12 @@ for (const listed of marketplace.plugins) {
   }
 
   // Every ${CLAUDE_PLUGIN_ROOT} path Claude will run has to resolve inside the plugin. Claude
-  // finds hooks/hooks.json by convention, so the file's presence is the registration.
-  const claudeHooks = join(pluginRoot, 'hooks', 'hooks.json')
+  // reads the hooks file the manifest names, and finds hooks/hooks.json by convention when it
+  // names none, so that file's presence is the registration. Flow names hooks/claude.json, because
+  // Antigravity's --strict validation fails on a hooks/hooks.json it would never load.
+  const claudeHooks = join(pluginRoot, claude.hooks ?? join('hooks', 'hooks.json'))
+  if (claude.hooks !== undefined) assert.ok(existsSync(claudeHooks), `${name} Claude hooks path ${claude.hooks}`)
+  for (const agent of claude.agents ?? []) assert.ok(existsSync(join(pluginRoot, agent)), `${name} Claude agent ${agent}`)
   if (existsSync(claudeHooks)) {
     for (const [event, groups] of Object.entries(readJson(claudeHooks).hooks)) {
       for (const group of groups) {
