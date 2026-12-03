@@ -33,14 +33,14 @@ Run `node <plugin-root>/scripts/lint-actions.mjs survey <repo>`. It reports work
 
 ## 5. Plugin checks (the marketplace repository only)
 
-- **Installed bytes match across all three hosts.** Version strings alone miss same-version reinstalls and stale caches. Check that Claude (`~/.claude/plugins/installed_plugins.json` -> `installPath` and `gitCommitSha`), Codex (`~/.codex/plugins/cache/jakub/flow/<version>`), and Antigravity (`~/.gemini/config/plugins.json` -> `<dest>/<version>-<sha12>/flow`) all point at the same commit SHA matching `HEAD` (or flag the commit each claims), then verify their bytes against git:
+- **Installed bytes match across all three hosts.** Version strings alone miss same-version reinstalls and stale caches. Check that Claude (`~/.claude/plugins/installed_plugins.json` -> `installPath` and `gitCommitSha`), Codex (`~/.codex/plugins/cache/jakub/flow/<version>`), and Antigravity (`plugins.json` -> `<dest>/<version>-<sha12>/flow`) all point at the same commit SHA matching `HEAD` (or flag the commit each claims). Antigravity has two `plugins.json` files to read: `~/.gemini/config/plugins.json` for agy run by hand, and `<T3 home>/config/plugins.json` for the agy T3 runs, which keeps a private home. The second is a file of its own or a link to the first. Flag a flow entry missing from either, or the two naming different commits. Then verify the installed bytes against git:
   ```bash
   tmp=$(mktemp -d)
   git -C <marketplace-repo> archive <sha> plugins/flow | tar -x -C "$tmp"
   diff -ru "$tmp/plugins/flow" <installed-dir>
   rm -rf "$tmp"
   ```
-  Run the `diff -ru` for each of the three installed directories. Flag any byte difference, missing host install, or version/commit skew as critical.
+  Run the `diff -ru` for each installed directory. Flag any byte difference, missing host install, or version/commit skew as critical.
 - **Codex hook trust.** Run `node plugins/flow/scripts/codex-trust.mjs`. A non-zero exit means one or more flow hooks on Codex are untrusted, modified, or disabled, so Codex sessions are running without flow's guards.
 - Facts with an as-of date older than a quarter, such as the model rankings and the delegate skill's CP0 tool names, need re-verification.
 - In a dev checkout, `node scripts/smoke-all.mjs` passes.

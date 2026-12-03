@@ -85,4 +85,4 @@ Check every claim against the new numbers, and search `plugins/flow` for any sta
 
 ## 8. Verify and report
 
-Run `node plugins/flow/scripts/smoke-charter.mjs` (and `node scripts/smoke-all.mjs` before pushing). `smoke-charter.mjs` fails over 9,500 characters. A rankings change needs no version bump. Report the old and new tables, each row change and override, cross-check caveats, and any unverified source.
+Run `node test/flow/smoke-charter.mjs` (and `node scripts/smoke-all.mjs` before pushing). `smoke-charter.mjs` fails over 9,500 characters. A rankings change needs no version bump. Report the old and new tables, each row change and override, cross-check caveats, and any unverified source.
