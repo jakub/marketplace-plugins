@@ -22,6 +22,14 @@ Call `orchestrator_capabilities` once per thread before your first `delegate_tas
 | Codex | `codex` | `reasoningEffort` | `auto` | `mcp__t3_code__` |
 | Antigravity | `antigravity` | `thought_level` | `full-access` | `mcp_t3-code_` |
 
+Before your first Codex child in a session, run the trust listing and require exit 0:
+
+```sh
+node <plugin-root>/scripts/codex-trust.mjs
+```
+
+Codex skips a hook it doesn't trust and says nothing, so on any other exit a Codex child would run with no child guard. Send no Codex children, and tell the user what the listing printed (`reference.md` §Codex hook trust has the approval steps).
+
 ## 2. Call `delegate_task`
 
 Flow's parent guard checks every `delegate_task` call on all three hosts and denies any call that breaks these rules:
@@ -29,7 +37,7 @@ Flow's parent guard checks every `delegate_task` call on all three hosts and den
 - **Marker.** Put `<flow-child>` alone on line 1 of `task` on every target, with no leading spaces or trailing text. Codex's prompt hook binds on that exact line, and Claude and Antigravity ignore it.
 - **Mode.** Always pass `runtimeMode` explicitly (`auto` for Claude and Codex, `full-access` for `antigravity`), never `inherit`. A child that inherits copies its parent's mode, and `full-access` is refused for any target other than `antigravity`.
 - **Parent >= child.** T3 rejects a child `runtimeMode` wider than the parent's, so spawning an `antigravity` child (`full-access`) requires a full-access parent thread.
-- **Role.** Pass `role: "general"` (or omit `role`). T3 prepends a role line ahead of `task` for any other role, which pushes `<flow-child>` off line 1.
+- **Role.** Pass `role: "general"` on every call. T3 prepends a role line ahead of `task` for any other role, which pushes `<flow-child>` off line 1, and a call with no role gets whatever T3's default is.
 - **Worktrees.** Never pass `isolation: "worktree"` for writers or reviews, because T3 branches it from the parent's `HEAD` instead of the claimed issue branch or pinned review commit. Point writers at the claimed issue worktree under `.flow-worktrees/` and tell them to commit with `git -C <worktree> commit -m "<msg>" -- <paths>`.
 - **Foreground.** Tell the child to stay in the foreground and report missing input in its reply (human question tools are denied in children).
 
@@ -52,13 +60,39 @@ For a code review on a pinned `base..head` range:
    ```sh
    git worktree add --detach <repo>/.flow-worktrees/review-<slug>-<head12> <head>
    ```
-3. In the brief, pass the review worktree path, the pinned `base` and `head`, the intended case, and an absolute path for the result JSON file (for example `<worktree>/.flow-scratch/review-<slug>.json`). Tell the reviewer to write only that file with one shell redirect (`cat > /abs/path/result.json <<'EOF'`), using the `{"findings": [...], "coverage": {"read": [], "partial": [], "unopened": []}}` shape from `lib/review-contract.mjs`.
-4. After the child finishes, verify coverage from the file on disk (never from retyped chat text):
+3. Pick an absolute path for the result file outside the review worktree, such as `<issue-worktree>/.flow-scratch/review-<slug>.json`, and make its directory before you dispatch. A file written inside the review worktree would move that tree's snapshot.
    ```sh
-   node <plugin-root>/scripts/review-check.mjs --base <base-sha> --head <head-sha> --result <file> --repo <review-worktree>
+   mkdir -p <issue-worktree>/.flow-scratch
    ```
-5. Act on the exit code and the three sets it prints:
+4. In the brief, pass the review worktree path, the pinned `base` and `head`, the intended case, and the result path. Tell the reviewer to write only that file, with one shell redirect (`cat > <result-file> <<'EOF'`). A delegated child never loads `reader.md`, so put the whole shape in the brief:
+   ```json
+   {
+     "findings": [
+       {
+         "severity": "critical | high | medium | low",
+         "confidence": 80,
+         "title": "one line",
+         "file": "repository-relative/path",
+         "line": 42,
+         "detail": "the entry point, the input, who sends it, and the consequence",
+         "basis": "reproduced | code-path | grounded-unresolved"
+       }
+     ],
+     "coverage": { "read": [], "partial": [], "unopened": [] }
+   }
+   ```
+   Every finding carries all seven fields, and no others. `confidence` is an integer from 0 to 100, and `line` is the first affected line in the new code. `coverage` names each file of the diff once, by its bare repository path, as read whole, read in part, or left unopened.
+5. After the child finishes, check that the review worktree still sits on the pin, then snapshot it again:
+   ```sh
+   git -C <review-worktree> rev-parse HEAD    # must print <head-sha>
+   ```
+   A reviewer that checked out another commit read another change. If `HEAD` isn't the pin or the snapshot moved, discard the result and run the review again.
+6. Verify coverage from the file on disk (never from retyped chat text):
+   ```sh
+   node <plugin-root>/scripts/review-check.mjs --base <base-sha> --head <head-sha> --result <result-file> --repo <review-worktree>
+   ```
+7. Act on the exit code and the three sets it prints:
    - **Exit 0** (`unaccounted` and `insufficient` both empty; `binary` paths are listed apart and outside the required set): the review is complete. Triage `findings` per `babysit`.
-   - **Exit 1** (`unaccounted` or `insufficient` non-empty): keep the findings it found, never count `partial`, `unopened`, or missing paths as reviewed, and run one scoped follow-up review on those paths at the same `head` (step up a rung on a second gap).
+   - **Exit 1** (`unaccounted` or `insufficient` non-empty): keep the findings it found, and never count `partial`, `unopened`, or missing paths as reviewed. Run one scoped follow-up review on those paths at the same `head`, with a result file of its own, then pass both files: `--result <first> --result <follow-up>`. A path one result reads whole completes another that left it partial, unopened, or out. Step up a rung on a second gap.
    - **Exit 2** (bad usage, missing or invalid JSON): rerun once with the error, then step up a rung.
-6. Remove the detached review worktree with `git worktree remove <review-worktree>` when you're done.
+8. Remove the detached review worktree with `git worktree remove <review-worktree>` when you're done.

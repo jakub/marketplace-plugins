@@ -4,18 +4,32 @@ Per-host tool names, Antigravity hook facts, and Codex trust setup. Nothing here
 
 ## Per-host tool names (measured 2026-12-02)
 
-Fixtures live under `test/flow/fixtures/cp0/`.
+Fixtures live under `test/flow/fixtures/cp0/`. The tables in `lib/child-policy.mjs` are the source; a name marked † ships in its CLI but hasn't appeared in a live hook payload yet.
 
-| Host | T3 MCP prefix | Child spawn tools denied | Question tools denied | Shell tool (command field) |
+What a delegated child is denied, by tool name:
+
+| Host | T3 MCP prefix | Tools that start or drive an agent | Question tools | MCP resource tools |
 |---|---|---|---|---|
-| Claude | `mcp__t3-code__` | `Agent`, `Task`, `Workflow`, `SendMessage`, `CronCreate`, `RemoteTrigger`, `ScheduleWakeup` | `AskUserQuestion` | `Bash` (`command`) |
-| Codex | `mcp__t3_code__` | `spawn_agent`, `*spawn_agent` (e.g. `collaborationspawn_agent`), `collaboration*` | `request_user_input`, `request_user_input_async` | `Bash` (`command`) |
-| Antigravity | `mcp_t3-code_` | `invoke_subagent`, `define_subagent`, `manage_subagents`, `send_message`, `run_workflow`, `swarm`, `schedule` | `ask_question`, `send_to_user` | `run_command` (`CommandLine`) |
+| Claude | `mcp__t3-code__` | `Agent`, `Task`, `Workflow`, `SendMessage`, `CronCreate`, `RemoteTrigger`, `ScheduleWakeup` | `AskUserQuestion` | `ListMcpResourcesTool`, `ReadMcpResourceTool`, `ReadMcpResourceDirTool` |
+| Codex | `mcp__t3_code__` | any name that starts with `collaboration`, or ends in `spawn_agent`, `spawn_agents_on_csv`†, `send_input`†, `resume_agent`†, `wait_agent`†, `close_agent`†, `followup_task`† or `send_message`† | `request_user_input`, `request_user_input_async` | `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource` |
+| Antigravity | `mcp_t3-code_` | `invoke_subagent`, `define_subagent`†, `manage_subagents`†, `send_message`†, `run_workflow`†, `swarm`†, `schedule`†, and any `browser_*` name that holds `agent`† | `ask_question`, `send_to_user`†, `notify_user`† | `list_resources`†, `list_resource_templates`†, `read_resource`†, `call_mcp_tool`† |
+
+A Claude child is also denied `Monitor`, which runs a command in the background where no shell rule reads it.
+
+Where each host hands text to a shell or names a file, which is what the shell rules and the protected-file rule read:
+
+| Host | Shell text (field) | File writes (field) |
+|---|---|---|
+| Claude | `Bash` (`command`) | `Edit` and `Write` (`file_path`), `NotebookEdit` (`notebook_path`) |
+| Codex | `Bash` (`command`), and any name ending in `write_stdin`† (`chars`) | `apply_patch` (every target in the patch) |
+| Antigravity | `run_command` (`CommandLine`), and `manage_task`† with Action `send_input` and `send_command_input`† (`Input`, `Text` or `CommandLine`) | `write_file` and `edit_file` (`Path`), and `write_to_file`†, `replace_file_content`† and `multi_replace_file_content`† (`TargetFile` or `AbsolutePath`) |
 
 - **Child MCP allowlist.** A delegated child may call only these six T3 read tools (under its host's prefix): `read_issue`, `list_issues`, `pull_request_read`, `pull_request_list`, `read_pull_request_guide`, and `ci_logs`. Claude children also get Context7's `mcp__claude_ai_Context7__resolve-library-id` and `mcp__claude_ai_Context7__query-docs`. Every other MCP tool and unprefixed MCP resource tool is denied.
-- **Codex 0.173.0 code mode.** Nested calls still trigger PreToolUse under the nested tool's name. `collaborationspawn_agent` arrives with an encrypted `tool_input.message`, so the guard matches by tool name only.
-- **Role signal.** Claude and Antigravity hooks see `T3CODE_THREAD_ID` (`thread:delegated-task:...` in a child, `mcp:...` in a launched thread, UUID in a UI thread). Codex runs one shared `codex app-server`, so `T3CODE_THREAD_ID` is unset in Codex hooks; the `<flow-child>` marker on line 1 binds the session in `UserPromptSubmit`.
-- **Child guard posture.** The shell rules are a guardrail against plain forms (`git push`, `gh` writes, `claude`, `codex`, `agy`, `antigravity`, `acp-mcp-call`), not a sandbox. Quoted or built commands and raw network egress are not caught.
+- **Codex 0.173.0 code mode.** Nested calls still trigger PreToolUse under the nested tool's name. `collaborationspawn_agent` arrives with an encrypted `tool_input.message`, so the guard matches by tool name only. That name joins a namespace to the tool with nothing between, which is why Codex's agent tools are matched by suffix.
+- **Role signal.** Claude and Antigravity hooks see `T3CODE_THREAD_ID` (`thread:delegated-task:...` in a child, `mcp:...` in a launched thread, UUID in a UI thread). Codex runs one shared `codex app-server`, so `T3CODE_THREAD_ID` is unset in Codex hooks; the `<flow-child>` marker on line 1 binds the session in `UserPromptSubmit`. A bound session stays bound: its index file is never removed.
+- **Child shell rules.** In a child's shell text the guard denies `git push`, every `gh` call that isn't a read, the model CLIs (`claude`, `codex`, `agy`, `antigravity`, `acp-mcp-call`), and a run of a flow executor that changes something: `land-merge.mjs`, `evidence-push.mjs`, `issue-claim.mjs`, every `lint-actions.mjs` verb but `survey`, `codex-trust.mjs --write`, and `install-agy.mjs` without `--dry-run`. It reads the command behind `VAR=value` and `VAR+=value` prefixes, wrappers such as `env`, `sudo`, `timeout` and `xargs`, a subshell's parentheses, `case` branches, redirections, and a string that a shell, `eval` or `env -S` runs. It's a guardrail, not a sandbox. Quoted or built command words, command substitution, raw network egress, and the exotic forms in `ACCEPTED_GAPS` (`test/flow/smoke-child-guard.mjs`) aren't caught.
+- **Parent rules, in every session.** `delegate_task` must carry an explicit `runtimeMode` that isn't `inherit`, `full-access` only for `antigravity`, `role: "general"`, and `<flow-child>` alone on line 1. `acp-mcp-call delegate_task` or `acp-mcp-call pull_request_merge` in a shell, and on Antigravity a `call_mcp_tool` whose arguments name either tool, are denied, because they'd carry the call past those rules.
+- **Merge target.** A `pull_request_merge` call's `repository`, a `gh pr merge` `-R` or `--repo` value, and a pull request URL given to `gh pr merge` must name the origin of the session's directory. A merge that names another repository is denied whether or not this one is managed, because `.flow/managed` can only be read from the target's own checkout.
 
 ## Antigravity (agy) hook facts
 
@@ -44,7 +58,7 @@ Codex skips any hook it does not trust without warning, and it untrusts every fl
    The script re-reads the keys, hashes the entire installed plugin tree, writes only flow's keys to `config.toml` (preserving unrelated keys and any `enabled = false` settings), and verifies in a fresh Codex process.
 
 Error kinds:
-- `HOOKS_CHANGED`: a plugin file or hook changed between listing and `--write`. Nothing was written; list again and show the user.
+- `HOOKS_CHANGED`: a plugin file or hook isn't what the user approved. The message says which case you hit. Before the write, the digest didn't match `--expect` and nothing was written. After the write, the files changed while it ran, so `config.toml` may already hold trust for the list the user approved and not for what's installed now. Either way, list again and show the user.
 - `HOOKS_MISMATCH`: the installed Codex copy does not match this script's `hooks/codex.json`, or the tree contains a symlink or unreadable entry. Reinstall so hosts match.
 - `CONFIG_CHANGED`: `config.toml` changed during the write. Re-run.
 - `HOOKS_UNTRUSTED`: the fresh Codex verification still read an untrusted hook.
