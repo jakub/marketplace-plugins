@@ -47,6 +47,7 @@
 
 import { lstatSync, realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
+import { commandsOf, ghProblem, gitSubcommandAt, segmentWords } from './child-policy.mjs'
 import { segments } from './hook-policy.mjs'
 import { CHECK_SECONDS, REVIEW_INSTRUCTION, checkAnswer, envelopeSchema, validate } from '../delegate/schema.mjs'
 import { inside } from './state-dir.mjs'
@@ -338,19 +339,11 @@ function resolveTarget(target, cwd) {
 
 // ----- the shell
 //
-// A guardrail for a confused seat, at the parity native seats have, not a sandbox. Each rule
-// reads hook-policy's segments(): every segment of the command with its quoted text and heredoc
-// bodies blanked, and a string a shell or eval runs (`bash -c '...'`) read again as segments of
-// its own. A rule looks at the command word: the first word after VAR=value assignments, shell
-// keywords (`if`, `then`, `while`, `!` and the rest of KEYWORDS) and a group's `(` or `{`, with a
-// leading backslash stripped and a path reduced to its basename, followed through the WRAPPERS
-// below to the command they run, and for `find` into the command after -exec, -execdir, -ok or
-// -okdir. That catches the plain forms a seat writes, `git push`, `env codex`, `(git push)`,
-// `if git push; then`, `bash -c "gh pr create"`. It does not catch a command word or argument that
-// is quoted, escaped or expanded, a command run by `source`, a command substitution or a command
-// built at run time, a find command after the first `\;` of its -exec, or a command a wrapper off
-// the list runs. A Bash write outside the worktree is not read at all, and a read-only seat is
-// read-only by instruction for Bash. Native seats run Bash under the same posture.
+// A guardrail for a confused seat, at the parity native seats have, not a sandbox. The reading of a
+// command (its segments, its command words, the wrappers followed and the forms not caught) is
+// lib/child-policy.mjs's shell reader, which also holds the gh allowlist. A Bash write outside the
+// worktree is not read at all, and a read-only seat is read-only by instruction for Bash. Native
+// seats run Bash under the same posture.
 //
 // git and gh are read through allowlists. A git read runs bare in every seat, a writer seat also
 // runs add, rm, mv, commit, restore and apply as `git -C <worktree>`, and every other subcommand,
@@ -363,28 +356,6 @@ function resolveTarget(target, cwd) {
 
 const MODEL_CLIS = new Set(['claude', 'codex', 'flow-delegate'])
 const DETACHES = new Set(['setsid', 'disown', 'coproc'])
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
-// The wrappers followed to the command they run, each with the options that take a separate value.
-// timeout's duration is skipped too. A package runner runs the command its package spec names.
-const RUNNER = ['-p', '--package']
-const SHELL = ['-o', '-O']
-const WRAPPERS = new Map(Object.entries({
-  env: ['-u', '--unset', '-C', '--chdir'], nice: ['-n', '--adjustment'], nohup: [], timeout: ['-s', '--signal', '-k', '--kill-after'],
-  xargs: ['-a', '--arg-file', '-d', '--delimiter', '-E', '-I', '-L', '--max-lines', '-n', '--max-args', '-P', '--max-procs', '-s', '--max-chars', '--process-slot-var'],
-  exec: ['-a'], command: [], builtin: [],
-  sudo: ['-u', '--user', '-g', '--group', '-U', '--other-user', '-C', '--close-from', '-D', '--chdir', '-p', '--prompt', '-r', '--role', '-t', '--type', '-T', '--command-timeout', '-R', '--chroot', '--host'],
-  time: ['-f', '--format', '-o', '--output'], stdbuf: ['-i', '--input', '-o', '--output', '-e', '--error'],
-  npx: RUNNER, bunx: RUNNER, pnpx: RUNNER, sh: SHELL, bash: SHELL, zsh: SHELL,
-  watch: ['-n', '--interval'], eval: [],
-}))
-// Reserved words that stand before a command, skipped as a wrapper is. A group's `(` or `{`, stuck
-// to the word or standing apart, is skipped the same way, and a `)` closing the segment is dropped.
-const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!'])
-// The options of find that run a command. `-exec ... \;` ends with its segment, so the command is the
-// rest of the words; `-exec ... {} +` ends at the `+`, and what follows is find's again.
-const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir'])
-// `command -v` and `command -V` look a name up and run nothing.
-const LOOKUP = /^-p*[vV]/
 // A GIT_* variable set or exported anywhere in a command that runs git. A reference sets nothing.
 const GIT_ENV = /^GIT_\w*(?:=|$)/
 // A lone `&` outside quoted text: `&&`, `|&`, `>&`, `<&` and `&>` are not one. It is replaced by a
@@ -392,14 +363,12 @@ const GIT_ENV = /^GIT_\w*(?:=|$)/
 // held out with that text, and one in a string a shell runs is read with that string.
 const LONE_AMPERSAND = /(?<![&|<>\\])&(?![&>])/g
 const MARK = '\u0001'
-// `&>file` and `>&file` redirect as plainly as `>file`; segments() would leave their target as a word.
-const AMPERSAND_REDIRECT = /&>|>&(?![\d-])/g
 
 const NO_BACKGROUND = 'flow seat (no background): a seat runs every command in the foreground and watches it finish, so `&`, setsid, disown, coproc and run_in_background are denied. Run the command and wait for it.'
 
 function shellProblem(record, command, background) {
   if (background === true || segments(command.replace(LONE_AMPERSAND, ` ${MARK} `)).some(({ bare }) => bare.includes(MARK))) return NO_BACKGROUND
-  const reads = segments(command.replace(AMPERSAND_REDIRECT, '>')).map(({ bare }) => argvOf(bare.split(/\\?\s+/).filter(Boolean)))
+  const reads = segmentWords(command)
   const gitEnv = reads.some((words) => words.some((word) => GIT_ENV.test(word)))
   for (const found of reads.flatMap(commandsOf)) {
     const { name, args } = found
@@ -412,56 +381,6 @@ function shellProblem(record, command, background) {
     if (DETACHES.has(name)) return NO_BACKGROUND
     const problem = name === 'git' ? gitProblem(record, args, gitEnv) : name === 'gh' ? ghProblem(args) : null
     if (problem) return problem
-  }
-  return null
-}
-
-// A segment's words without its redirections: a word holding `<` or `>` is one (quoted text is
-// blanked, so neither can be inside one), and an operator standing alone takes its target with it.
-function argvOf(words) {
-  const argv = []
-  for (let at = 0; at < words.length; at++) {
-    if (!/[<>]/.test(words[at])) argv.push(words[at])
-    else if (/^\d*[<>]+\|?$/.test(words[at])) at++
-  }
-  return argv
-}
-
-// Every command a segment runs: its command word, and for `find` each command after an -exec.
-function commandsOf(words) {
-  const found = commandOf(words)
-  if (!found) return []
-  const runs = [found]
-  if (found.name !== 'find') return runs
-  for (let at = 0; at < found.args.length; at++) {
-    if (!FIND_EXEC.has(found.args[at])) continue
-    const end = found.args.indexOf('+', at)
-    runs.push(...commandsOf(found.args.slice(at + 1, end < 0 ? undefined : end)))
-  }
-  return runs
-}
-
-// The command words run: {name, args}, or null when the segment runs no command.
-function commandOf(words) {
-  words = words.length ? [...words.slice(0, -1), words.at(-1).replace(/\)+$/, '')].filter(Boolean) : words
-  let runner = false
-  for (let at = 0; at < words.length;) {
-    const open = words[at].replace(/^[({]+/, '')
-    if (open === '' || KEYWORDS.has(open) || ASSIGNMENT.test(open)) { at++; continue }
-    const word = open.replace(/^\\/, '')
-    let name = word.slice(word.lastIndexOf('/') + 1)
-    if (runner) name = name.split('@')[0]
-    const npmExec = name === 'npm' && ['exec', 'x'].includes(words[at + 1])
-    const takesValue = npmExec ? RUNNER : WRAPPERS.get(name)
-    if (!takesValue) return { name, args: words.slice(at + 1) }
-    at += npmExec ? 2 : 1
-    while (at < words.length && words[at].startsWith('-') && words[at] !== '-') {
-      if (words[at] === '--') { at++; break }
-      if (name === 'command' && LOOKUP.test(words[at])) return null
-      at += takesValue.includes(words[at]) ? 2 : 1
-    }
-    if (name === 'timeout') at++
-    runner = takesValue === RUNNER
   }
   return null
 }
@@ -480,19 +399,11 @@ const GIT_CONFIG_DENIED = 'flow seat (git configuration): a seat\'s git call car
 const GIT_FILE_DENIED = (flag) => `flow seat (git output): \`${flag}\` makes git write a file or run a program, so it is denied in every seat. Read the output on stdout.`
 
 function gitProblem(record, args, gitEnv) {
-  const dirs = []
-  let config = gitEnv
-  let override = false
-  let at = 0
-  for (; at < args.length && args[at].startsWith('-'); at++) {
-    const flag = args[at]
-    if (flag === '-C') dirs.push(args[++at])
-    else if (flag === '-c' || flag === '--config-env') { config = true; at++ }
-    else if (/^-c./.test(flag) || flag.startsWith('--config-env=')) config = true
-    else if (['--git-dir', '--work-tree'].includes(flag)) { override = true; at++ }
-    else if (/^--(?:git-dir|work-tree)=/.test(flag)) override = true
-    else if (['--namespace', '--super-prefix', '--list-cmds'].includes(flag)) at++
-  }
+  const at = gitSubcommandAt(args)
+  const globals = args.slice(0, at)
+  const dirs = globals.flatMap((flag, index) => (flag === '-C' ? [globals[index + 1]] : []))
+  const config = gitEnv || globals.some((flag) => flag.startsWith('-c') || /^--config-env(?:=|$)/.test(flag))
+  const override = globals.some((flag) => /^--(?:git-dir|work-tree)(?:=|$)/.test(flag))
   const sub = args[at]
   const rest = args.slice(at + 1)
   if (sub === 'push') return 'flow seat (no git push): a seat never pushes; the parent publishes what the seat committed.'
@@ -608,51 +519,6 @@ function commitNamesPaths(rest) {
     paths++
   }
   return paths > 0
-}
-
-// ----- gh
-
-const GH_GROUPS = new Set(['pr', 'issue', 'release', 'repo', 'run', 'workflow', 'label', 'gist'])
-const GH_READS = new Set(['view', 'list', 'status', 'diff', 'checks', 'search'])
-// `gh search` reads by what it searches for, so its verbs are the kinds of thing searched.
-const GH_SEARCHES = new Set(['code', 'commits', 'issues', 'prs', 'repos'])
-const GH_DENIED = (what) => `flow seat (gh reads only): \`gh ${what}\` is not one of the gh reads a seat runs, and a seat changes nothing on GitHub. The reads are gh pr, issue, release, repo, run, workflow, label or gist with view, list, status, diff, checks or search; gh search; gh api as a GET; gh auth status; gh --version. Put anything else in your report for the parent.`
-
-function ghProblem(args) {
-  if (args.length === 1 && args[0] === '--version') return null
-  const verbAfter = (from) => {
-    let at = from
-    while (at < args.length && args[at].startsWith('-')) at += args[at] === '-R' || args[at] === '--repo' ? 2 : 1
-    return at
-  }
-  const groupAt = verbAfter(0)
-  const group = args[groupAt]
-  if (group === undefined) return GH_DENIED(args.join(' ').slice(0, 80))
-  if (group === 'api') return ghApiProblem(args.slice(groupAt + 1))
-  const verbAt = verbAfter(groupAt + 1)
-  const verb = args[verbAt]
-  if (verb === undefined) return GH_DENIED(group)
-  // `gh auth status` is a read only as exactly those two words: --show-token (-t) prints the
-  // credential into the transcript, and gh parses it wherever it sits, before either word too.
-  const reads = (args.length === 2 && args[0] === 'auth' && args[1] === 'status') || (group === 'search' && GH_SEARCHES.has(verb)) ||
-    (GH_GROUPS.has(group) && GH_READS.has(verb))
-  return reads ? null : GH_DENIED(`${group} ${verb}`)
-}
-
-function ghApiProblem(args) {
-  const denied = 'flow seat (gh reads only): this `gh api` call can change GitHub (a method other than GET, or -f, -F, --field, --raw-field or --input), and a seat changes nothing there. Read with a plain `gh api <endpoint>` GET.'
-  for (let at = 0; at < args.length; at++) {
-    const word = args[at]
-    if (/^-[^-]{2,}/.test(word)) {
-      return `flow seat (gh api separate flags): \`${word.slice(0, 40)}\` clusters short flags, which can hide a method or a field, so a seat writes each gh api flag apart, as \`-X GET\`.`
-    }
-    let method = null
-    if (word === '-X' || word === '--method') method = args[++at] ?? ''
-    else if (word.startsWith('--method=')) method = word.slice('--method='.length)
-    if (method !== null && method.toUpperCase() !== 'GET') return denied
-    if (word === '-f' || word === '-F' || /^--(?:field|raw-field|input)(?:=|$)/.test(word)) return denied
-  }
-  return null
 }
 
 // ----- the final message
