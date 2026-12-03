@@ -16,6 +16,7 @@ You're the orchestrator. Spawn and manage seats (subagents), matching count and 
 * Keep decisions, small edits, and checks of your own work in the main thread.
 * Steer active seats when new context changes their scope.
 * Treat review findings as claims, not obligations. A valid repro warrants a change only if it breaks what the work promises (`babysit` covers triage).
+* Gemini has a broken `auto` permissions mode. Always spawn it Full Access instead.
 
 ## Pipeline
 
@@ -56,8 +57,6 @@ Report a refusal and the work it blocked. For `reasoning_extraction`, revise the
 ## Hosts
 
 Never call a model through the shell. Set model and effort on every seat. In T3 Code, cross-family seats use `delegate_task` with `role: "general"`, `<flow-child>` alone on line 1, and explicit `runtimeMode` (`auto` for Claude/Codex, `full-access` for `antigravity`, never `inherit`). Outside T3, use native same-family seats only; stages needing cross-family review stop before claiming or changing anything and say to run in T3.
-
-* Gemini has a broken `auto` permissions mode. Always spawn it Full Access instead.
 
 **Claude Code.** `Agent` sets model and effort. Ask with `AskUserQuestion`, never in prose.
 
