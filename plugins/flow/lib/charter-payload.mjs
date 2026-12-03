@@ -3,8 +3,8 @@
 // charter/charter.md is one file in two halves, separated by exactly one SEAT_MARKER line. Above
 // it is doctrine for the orchestrator; below it are the rules every seat follows. A session gets
 // the whole file. A spawned seat (hooks/scripts/inject-charter.mjs at SubagentStart) and a
-// delegated job (delegate/runner.mjs) both get seatPayload(), so every seat reads the same bytes
-// and no prompt carries contract text.
+// T3 child thread's session both get seatPayload(), so every seat reads the same bytes and no
+// prompt carries contract text.
 
 // An HTML comment, so a reader handed either half sees ordinary prose and the marker never reaches
 // a model as an instruction.
