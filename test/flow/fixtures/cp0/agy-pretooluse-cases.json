@@ -524,8 +524,33 @@
         "command": "touch /tmp/fp57-g-empty && echo flowprobe57-case=empty",
         "hookStdout": "",
         "outcome": "ran, no prompt"
+      },
+      {
+        "command": "echo flowprobe57-case=deny",
+        "hookStdout": "{\"decision\":\"deny\",\"reason\":\"flowprobe57 case deny\"}",
+        "outcome": "denied: tool call denied by pre-tool hook: flowprobe57 case deny"
+      },
+      {
+        "command": "echo flowprobe57-case=emptyobj",
+        "hookStdout": "{}",
+        "outcome": "denied: tool call denied by pre-tool hook: (empty reason)"
+      },
+      {
+        "command": "echo flowprobe57-case=crash",
+        "hookStdout": "exit 1, stderr boom",
+        "outcome": "blocked: JSON hook ... failed: command failed: exit status 1, stderr: boom"
+      },
+      {
+        "command": "echo flowprobe57-case=timeout",
+        "hookStdout": "sleeps 12 s against a 5 s timeout",
+        "outcome": "blocked: JSON hook ... failed: command failed: signal: killed"
+      },
+      {
+        "command": "echo flowprobe57-case=malformed",
+        "hookStdout": "not json{",
+        "outcome": "blocked: failed to unmarshal result from hook ... via protojson"
       }
     ],
-    "reading": "No prompt appeared under approval-required for any hook answer, a write command included, so an explicit allow suppresses nothing observable on this path. The guards keep the explicit allow (decision 6) and deny where approval is needed."
+    "reading": "Under approval-required the hook's deny, {}, crash, timeout and malformed outcomes match full-access exactly (deny or block, fail-closed), and no prompt appeared for allow, empty or ask, a write command included. An explicit allow therefore suppresses nothing observable; the guards keep it (decision 6) and deny where approval is needed."
   }
 }
