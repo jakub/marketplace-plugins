@@ -1,0 +1,26 @@
+{
+  "captured": "2026-12-03",
+  "host": "codex-cli 0.173.0 exec in a disposable CODEX_HOME with a trusted PreToolUse hook; an MCP server named t3-code stands in for T3's and declares delegate_task",
+  "note": "Codex's T3 hooks are untrusted on the live host, so the delegate_task envelope was captured here; the name follows the same mcp__t3_code__ form as the live-shaped pull_request_merge capture",
+  "hookAnswer": "deny (probe), and Codex blocked the call",
+  "payload": {
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "turn_id": "redacted-turn_id",
+    "transcript_path": "/home/u/redacted-transcript.jsonl",
+    "cwd": "/home/u/.cache/scratch",
+    "hook_event_name": "PreToolUse",
+    "model": "gpt-6.1-terra",
+    "permission_mode": "bypassPermissions",
+    "tool_name": "mcp__t3_code__delegate_task",
+    "tool_input": {
+      "task": "<flow-child>\nDENYME probe",
+      "runtimeMode": "auto",
+      "role": "general",
+      "target": {
+        "providerInstanceId": "codex",
+        "model": "gpt-6.1-terra"
+      }
+    },
+    "tool_use_id": "redacted-tool_use_id"
+  }
+}
