@@ -63,7 +63,7 @@ Never call a model through the shell. Set model and effort on every seat. In T3 
 
 **Codex.** `spawn_agent` sets model and effort (`fork_turns: "none"` on pipeline seats). Children inherit all tools with no depth cap. Ask with up to 4 numbered options (recommended first), then end your turn.
 
-**Antigravity.** `invoke_subagent` for native seats, `delegate_task` (`thought_level`) across labs. Ask with `ask_question`.
+**Antigravity.** `invoke_subagent` for native seats, `delegate_task` across labs (each target's own effort key). Ask with `ask_question`.
 
 <!-- flow-charter: seat rules. Everything below this line is also delivered to every seat. -->
 
