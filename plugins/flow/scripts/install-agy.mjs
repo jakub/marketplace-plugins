@@ -28,7 +28,9 @@
 // plugins.json keeps every key and entry it held, except an earlier entry this installer wrote: one
 // whose path is a `<version>-<sha12>` directory directly under --dest and whose include_only is
 // exactly ["flow"]. That entry is replaced; its directory stays on disk. An unreadable plugins.json
-// is refused, never overwritten, and one that is a symlink is written through to the file it names.
+// is refused, never overwritten. One that is a symlink is written through to the file it names,
+// and that file and its directory are created when the link dangles: T3's private agy home holds
+// such a link to ~/.gemini/config/plugins.json, which may not exist yet. A link loop is refused.
 // Any other entry that can load flow is reported under `alsoLoadsFlow`, because agy would then load
 // two copies; an entry whose `exclude` names flow cannot.
 //
@@ -36,7 +38,7 @@
 // exit 1. A usage error exits 2.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -45,6 +47,7 @@ const USAGE = 'usage: install-agy.mjs [--ref <rev>] [--dest <dir>] [--plugins-js
 const PLUGIN = 'plugins/flow'
 const MANIFEST = `${PLUGIN}/.antigravity-plugin/plugin.json`
 const INSTALLED = /^[0-9A-Za-z][0-9A-Za-z.+-]*-[0-9a-f]{12}$/
+const LINK_HOPS = 40
 
 function parse(argv) {
   const options = { ref: 'HEAD', dest: join(homedir(), '.local', 'share', 'flow', 'agy'), pluginsJson: join(homedir(), '.gemini', 'config', 'plugins.json'), dryRun: false }
@@ -60,6 +63,25 @@ function parse(argv) {
 
 const plainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const expandHome = (path) => (path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path)
+
+// The file a plugins.json path writes to: the path itself, or the end of the links it names. Each
+// link is read by hand, because realpathSync refuses one whose target does not exist yet, and a
+// rename onto the path would replace the link with a file. A link is relative to the directory
+// that really holds it.
+function writeTarget(file) {
+  let target = file
+  for (let hops = 0; hops < LINK_HOPS; hops++) {
+    let link
+    try {
+      link = readlinkSync(target)
+    } catch (error) {
+      if (error.code === 'EINVAL' || error.code === 'ENOENT') return target
+      throw error
+    }
+    target = resolve(realpathSync(dirname(target)), link)
+  }
+  throw new Error(`${file} is a symlink loop; fix it by hand, nothing was written`)
+}
 
 function install({ ref, dest, pluginsJson, dryRun }) {
   const here = dirname(fileURLToPath(import.meta.url))
@@ -98,12 +120,11 @@ function install({ ref, dest, pluginsJson, dryRun }) {
     .map((entry) => entry.path)
   const next = { ...config, entries: [...entries.filter((entry) => !ours(entry)), { path, include_only: ['flow'] }] }
   const reused = existsSync(path)
+  const target = writeTarget(configFile)
 
   if (!dryRun) {
     if (!reused) extract({ repo, sha, root, path })
-    mkdirSync(dirname(configFile), { recursive: true })
-    let target = configFile
-    try { target = realpathSync(configFile) } catch {}
+    mkdirSync(dirname(target), { recursive: true })
     const temp = `${target}.${process.pid}.tmp`
     writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`)
     renameSync(temp, target)

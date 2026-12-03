@@ -8,7 +8,8 @@
 // replaces; a version directory that exists is reused, never rewritten; HEAD with a dirty
 // plugins/flow is refused and an explicit --ref is not; a ref without the agy manifest, a ref that
 // holds a symlink, an unreadable plugins.json and a bad flag are refused; plugins.json is written
-// through a symlink; `~` in a flag is the home directory; --dry-run writes nothing.
+// through a symlink, one whose target does not exist yet included, and a symlink loop is refused
+// with nothing written; `~` in a flag is the home directory; --dry-run writes nothing.
 // Run: node test/flow/smoke-install-agy.mjs
 
 import assert from 'node:assert/strict'
@@ -159,6 +160,44 @@ try {
     rmSync(pluginsJson)
     writeFileSync(pluginsJson, readFileSync(real, 'utf8'))
     ok('a plugins.json that is a symlink stays one, and the file it names gets the entry')
+
+    // T3 keeps a private agy home, and its plugins.json is a link to the user's own, which may not
+    // exist yet on a machine where agy has never run outside T3.
+    const shared = join(tmp, 'gemini', 'config', 'plugins.json')
+    const privateHome = join(tmp, 't3-agy-home', 'config')
+    mkdirSync(privateHome, { recursive: true })
+    for (const [what, target] of [['an absolute', shared], ['a relative', join('..', '..', 'gemini', 'config', 'plugins.json')]]) {
+      const link = join(privateHome, 'plugins.json')
+      symlinkSync(target, link)
+      assert.equal(existsSync(link), false, 'the control failed: the link does not dangle')
+      const dangling = succeeded(install('--plugins-json', link), `a plugins.json that is ${what} dangling symlink`)
+      assert.ok(lstatSync(link).isSymbolicLink(), `the install replaced ${what} dangling plugins.json symlink with a file`)
+      assert.deepEqual(readJson(shared), { entries: [{ path: dangling.path, include_only: ['flow'] }] }, `the install did not write the target of ${what} dangling symlink`)
+      assert.deepEqual(readdirSync(dirname(shared)), ['plugins.json'], 'a temporary file was left beside the target')
+      assert.deepEqual(readdirSync(privateHome), ['plugins.json'], 'a temporary file was left beside the link')
+      assert.equal(succeeded(install('--plugins-json', link), 'the same link once its target exists').pluginsJson, link)
+      assert.deepEqual(readJson(shared).entries, [{ path: dangling.path, include_only: ['flow'] }])
+      rmSync(link)
+      rmSync(join(tmp, 'gemini'), { recursive: true })
+    }
+    const hop = join(privateHome, 'hop.json')
+    symlinkSync(shared, hop)
+    symlinkSync('hop.json', join(privateHome, 'plugins.json'))
+    succeeded(install('--plugins-json', join(privateHome, 'plugins.json')), 'a plugins.json that links to a dangling link')
+    assert.ok(lstatSync(join(privateHome, 'plugins.json')).isSymbolicLink() && lstatSync(hop).isSymbolicLink() && existsSync(shared), 'a chain of links was not written through to its end')
+    rmSync(join(privateHome, 'plugins.json'))
+    rmSync(hop)
+    ok('a plugins.json that is a dangling symlink, absolute, relative or two links long, stays a link, and the file it names is created with its parent directory')
+
+    const loopDest = join(tmp, 'loop-dest')
+    symlinkSync('b.json', join(privateHome, 'a.json'))
+    symlinkSync('a.json', join(privateHome, 'b.json'))
+    for (const args of [[], ['--dry-run']]) {
+      refused(install('--dest', loopDest, '--plugins-json', join(privateHome, 'a.json'), ...args), /symlink loop.*nothing was written/, `a plugins.json symlink loop ${args.join(' ')}`)
+    }
+    assert.equal(existsSync(loopDest), false, 'an install refused for a symlink loop wrote its version directory')
+    assert.deepEqual(readdirSync(privateHome).sort(), ['a.json', 'b.json'], 'an install refused for a symlink loop wrote beside the links')
+    ok('a plugins.json that is a symlink loop is refused before anything is written')
 
     const home = succeeded(install('--dest', '~/agy-dest', '--plugins-json', '~/agy-config/plugins.json'), 'flags that start with ~')
     assert.equal(home.path, join(env.HOME, 'agy-dest', basename(result.path)))
