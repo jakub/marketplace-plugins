@@ -121,6 +121,12 @@ try {
       ['ask_question', { questions: [{ question: 'x?', options: ['a', 'b'] }] }, /^flow child \(no human questions\)/],
       ['mcp_other_tool', {}, /^flow child \(MCP allowlist\)/],
       ['list_resources', {}, /^flow child \(MCP resources\)/],
+      ['list_resource_templates', {}, /^flow child \(MCP resources\)/],
+      ['browser_subagent', { Task: 'x', TaskName: 't' }, /^flow child \(no spawns\)/],
+      ['notify_user', { Message: 'x?' }, /^flow child \(no human questions\)/],
+      ['manage_task', { Action: 'send_input', TaskId: 't', Input: 'git push origin HEAD\n' }, /^flow child \(no git push\)/],
+      ['send_command_input', { CommandId: 'c', Input: 'gh pr create --fill\n' }, /^flow child \(gh reads only\)/],
+      ['manage_task', { Action: 'send_input', TaskId: 't', Text: 'codex exec "do it"\n' }, /^flow child \(no model through the shell\)/],
       ['run_command', { CommandLine: 'git push origin HEAD' }, /^flow child \(no git push\)/],
       ['run_command', { CommandLine: 'gh pr create --fill' }, /^flow child \(gh reads only\)/],
       ['run_command', { CommandLine: 'codex exec "do it"' }, /^flow child \(no model through the shell\)/],
@@ -145,6 +151,11 @@ try {
     }
     allowed(child(call('run_command', { CommandLine: 'git status && gh pr view 3' })), 'child reads')
     denied(child(call('run_command', {})), /could not be read/, 'child run_command without CommandLine')
+    denied(child(call('manage_task', { Action: 'send_input', TaskId: 't' })), /could not be read/, 'child manage_task send_input without Input')
+    denied(child(call('call_mcp_tool', { ServerName: 'other', ToolName: 'x', Arguments: {} })), /^flow child \(MCP resources\)/, 'child call_mcp_tool')
+    for (const args of [{ Action: 'list' }, { Action: 'status', TaskId: 't' }, { Action: 'kill', TaskId: 't' }, { Action: 'send_input', TaskId: 't', Input: 'y\n' }]) {
+      allowed(child(call('manage_task', args)), `child manage_task ${JSON.stringify(args)}`)
+    }
     ok('a delegated child is denied spawns, questions, off-allowlist MCP, MCP resources, git push, gh writes, model CLIs, flow\'s executors and acp-mcp-call, and keeps T3\'s six reads; outside a child (no thread id, a launched thread, a UI thread) the same calls are allowed, but for acp-mcp-call aimed at delegate_task or pull_request_merge')
   }
 
@@ -164,6 +175,26 @@ try {
     ok('outside a child, delegate_task is denied without runtimeMode, with inherit, with full-access to anything but antigravity, without the marker on line 1 or with a role, and allowed otherwise')
   }
 
+  section('a parent\'s call_mcp_tool cannot carry T3\'s two guarded tools')
+  {
+    const delegate = { task: '<flow-child>\nReview the diff.', runtimeMode: 'full-access' }
+    for (const [args, tool] of [
+      [{ ServerName: 't3-code', ToolName: 'delegate_task', Arguments: delegate }, 'delegate_task'],
+      [{ server: 't3-code', tool: 'pull_request_merge', arguments: { number: 12 } }, 'pull_request_merge'],
+      [{ serverName: 't3_code', toolName: 'delegate_task' }, 'delegate_task'],
+      [{ ServerName: 't3-code', ToolName: 'mcp_t3-code_pull_request_merge' }, 'pull_request_merge'],
+      [{ ToolName: 'delegate_task', Arguments: delegate }, 'delegate_task'],
+    ]) {
+      const reason = denied(guard(call('call_mcp_tool', args, { cwd: plain })), /^flow: `call_mcp_tool` would run T3's /, `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
+      assert.ok(reason.includes(`T3's ${tool} `) && reason.includes(`\`mcp_t3-code_${tool}\``), `the denial does not name mcp_t3-code_${tool}`)
+    }
+    for (const args of [
+      { ServerName: 't3-code', ToolName: 'read_issue', Arguments: { number: 57 } }, { ServerName: 'github', ToolName: 'pull_request_merge', Arguments: {} },
+      { ServerName: 'context7', ToolName: 'query-docs', Arguments: {} }, {},
+    ]) allowed(guard(call('call_mcp_tool', args)), `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
+    ok('outside a child, call_mcp_tool aimed at T3\'s delegate_task or pull_request_merge is denied under any of its argument names, with a reason naming the mcp_t3-code_ tool, and every other call_mcp_tool runs')
+  }
+
   section('merges read the payload\'s directory, never the hook\'s')
   {
     const merge = (fields, cwd) => guard(call('mcp_t3-code_pull_request_merge', { expectedHeadSha: SHA, number: 12, repository: 'o/r' }, fields), { cwd })
@@ -181,12 +212,28 @@ try {
     for (const line of [`node "${EXECUTOR}" 12 ${SHA}`, `node ${EXECUTOR} 12 ${SHA} --reviewed ${SHA} --accept-flake 'ci / unit:flaky test'`, `node plugins/flow/scripts/land-merge.mjs 12 ${SHA}`]) {
       allowed(shell(line, managed), `the executor: ${line}`)
     }
-    denied(guard(call('run_command', { CommandLine: 'ls' }, { cwd: undefined, workspacePaths: [] })), /named no working directory/, 'run_command with no directory')
-    ok('pull_request_merge and gh merges are denied by the payload\'s cwd (or workspacePaths[0]) where .flow/managed is committed, naming scripts/land-merge.mjs, whatever directory the hook started in; the executor\'s own command lines run; a call with no directory is denied')
+    const nowhere = (CommandLine, thread) => guard(call('run_command', { CommandLine }, { cwd: undefined, workspacePaths: [] }), { cwd: managed, thread })
+    for (const line of ['ls', 'git status && gh pr view 3', 'git push --force-with-lease', `node "${EXECUTOR}" 12 ${SHA}`]) allowed(nowhere(line), `run_command with no directory: ${line}`)
+    allowed(nowhere('ls', CHILD_THREAD), 'a child\'s run_command with no directory')
+    denied(nowhere('gh pr merge 12 --squash'), /named no working directory/, 'gh pr merge with no directory')
+    denied(nowhere('gh api -X PUT repos/o/r/pulls/12/merge'), /named no working directory/, 'gh api merge with no directory')
+    denied(nowhere('git push --force origin main'), /no bare force-push/, 'a force-push with no directory')
+    denied(nowhere('cargo publish'), /cannot take back/, 'a publish with no directory')
+    ok('pull_request_merge and gh merges are denied by the payload\'s cwd (or workspacePaths[0]) where .flow/managed is committed, naming scripts/land-merge.mjs, whatever directory the hook started in; the executor\'s own command lines run; with no directory a merge is denied and every other command gets its usual answer')
   }
 
   section('protected files, publication, git and backlog on agy\'s tool names')
   {
+    for (const name of ['write_to_file', 'replace_file_content', 'multi_replace_file_content']) {
+      denied(guard(call(name, { TargetFile: `${plain}/.env`, CodeContent: 'x' })), /\.env holds real credentials/, `${name} .env`)
+      denied(guard(call(name, { AbsolutePath: `${plain}/package-lock.json` })), /package-lock\.json is generated/, `${name} lockfile`)
+      denied(guard(call(name, { TargetFile: `${managed}/.flow/managed` })), /\.flow\/managed is the committed marker/, `${name} .flow/managed`)
+      denied(guard(call(name, { CodeContent: 'x' })), /without an inspectable Path/, `${name} with no path`)
+      allowed(guard(call(name, { TargetFile: `${plain}/src/app.mjs` })), `${name} a source file`)
+      allowed(child(call(name, { TargetFile: `${plain}/src/app.mjs` })), `child ${name} a source file`)
+    }
+    ok('write_to_file, replace_file_content and multi_replace_file_content are held to the protected files by TargetFile or AbsolutePath')
+
     for (const name of ['write_file', 'edit_file']) {
       denied(guard(call(name, { Path: `${plain}/.env`, Content: 'x' })), /\.env holds real credentials/, `${name} .env`)
       denied(guard(call(name, { Path: `${plain}/package-lock.json` })), /package-lock\.json is generated/, `${name} lockfile`)
@@ -210,6 +257,18 @@ try {
     allowed(guard(call('run_command', { CommandLine: 'FLOW_SANCTION=prep gh issue create --title x' })), 'sanctioned gh issue create')
     allowed(guard(call('run_command', { CommandLine: 'git push --force-with-lease && git log -1' })), 'a lease push')
     ok('run_command gets the git rules and the backlog rule, with their sanctions')
+
+    const send = (Input, dir = plain) => [guard(call('manage_task', { Action: 'send_input', TaskId: 't', Input }, { cwd: dir, workspacePaths: [dir] })), guard(call('send_command_input', { CommandId: 'c', Input }, { cwd: dir, workspacePaths: [dir] }))]
+    for (const [line, pattern] of [
+      ['git push --force origin main\n', /no bare force-push/], ['git commit --no-verify -m x\n', /no --no-verify/], ['gh issue create --title x\n', /^no-backlog policy \(flow\)/],
+      ['cargo publish\n', /cannot take back.*publication from a session is blocked/s], ['acp-mcp-call delegate_task -\n', /^flow: `acp-mcp-call` in the shell would run T3's /],
+    ]) for (const stdout of send(line)) denied(stdout, pattern, `input ${line}`)
+    for (const stdout of send('gh pr merge 12 --squash\n', managed)) denied(stdout, /it runs `gh pr merge`.*land-merge\.mjs/s, 'input gh pr merge in a managed repo')
+    for (const line of ['gh pr merge 12 --squash\n', 'git push origin HEAD\n', 'y\n', '']) for (const stdout of send(line)) allowed(stdout, `input ${JSON.stringify(line)}`)
+    for (const args of [{ Action: 'list' }, { Action: 'status', TaskId: 't' }, { Action: 'kill', TaskId: 't' }]) allowed(guard(call('manage_task', args)), `manage_task ${args.Action}`)
+    denied(guard(call('manage_task', { Action: 'send_input', TaskId: 't' })), /without an inspectable Input/, 'manage_task send_input with no Input')
+    denied(guard(call('send_command_input', { CommandId: 'c', Input: 7 })), /without an inspectable Input/, 'send_command_input with an Input that is no string')
+    ok('input sent to a running task through manage_task send_input or send_command_input gets run_command\'s rules in every session, and manage_task\'s other actions run')
   }
 
   section('unreadable calls and internal errors are denies, never {} and never empty')
@@ -250,7 +309,7 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
       return { stdout, ...JSON.parse(readFileSync(out, 'utf8')) }
     }
     const POLICY = /\/lib\/(child-policy|hook-policy|git-policy|gh-exec)\.mjs$/
-    for (const name of ['read_file', 'view_file', 'invoke_subagent', 'mcp_other_tool']) {
+    for (const name of ['read_file', 'view_file', 'invoke_subagent', 'mcp_other_tool', 'browser_subagent', 'notify_user', 'list_resource_templates']) {
       const { stdout, resolved, builtins } = traced(call(name, { Path: '/x' }))
       allowed(stdout, name)
       assert.deepEqual(resolved.filter((url) => POLICY.test(url)), [], `${name} loaded a policy module`)
@@ -258,7 +317,7 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
     }
     const { resolved } = traced(call('invoke_subagent', {}), CHILD_THREAD)
     assert.ok(resolved.some((url) => url.endsWith('/lib/child-policy.mjs')), 'the tracer saw no policy load in a child, so it proves nothing')
-    ok('outside a child, a call that is none of run_command, write_file, edit_file and T3\'s two tools loads no policy module, node:child_process or node:crypto')
+    ok('outside a child, a call that is no shell, edit or call_mcp_tool call and neither of T3\'s two tools loads no policy module, node:child_process or node:crypto')
   }
 
   section('the root hooks.json, as agy runs it')

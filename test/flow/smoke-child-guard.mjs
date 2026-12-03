@@ -146,7 +146,10 @@ const ALLOWED_MCP = {
 }
 const SPAWNS = {
   claude: ['Agent', 'Task', 'Workflow', 'SendMessage', 'CronCreate', 'RemoteTrigger', 'ScheduleWakeup'],
-  codex: ['spawn_agent', 'collaborationspawn_agent', 'collaborationsend_input', 'multi_agent.spawn_agent'],
+  codex: [
+    'spawn_agent', 'collaborationspawn_agent', 'collaborationsend_input', 'multi_agent.spawn_agent', 'spawn_agents_on_csv', 'send_input', 'resume_agent', 'wait_agent',
+    'close_agent', 'collaborationspawn_agents_on_csv', 'collaborationresume_agent', 'collaborationwait_agent', 'collaborationclose_agent',
+  ],
 }
 const QUESTIONS = { claude: ['AskUserQuestion'], codex: ['request_user_input', 'request_user_input_async'] }
 const RESOURCES = {
@@ -264,6 +267,42 @@ try {
     denied(role.child(undefined, {}), /could not be read/, `${host} child with no tool name`)
     silent(role.outside('Bash', { command: 7 }), `${host} outside Bash with a command that is no string`)
     ok(`${host}: a child's call that cannot be read is denied, and the same call outside a child gets no answer`)
+  }
+
+  section('text written to a running shell on Codex is read as a command')
+  {
+    const role = roles('codex')
+    const stdin = (chars, name = 'write_stdin') => [name, chars === undefined ? { session_id: 7 } : { session_id: 7, chars, yield_time_ms: 1000 }]
+    for (const name of ['write_stdin', 'functions.write_stdin', 'unified_execwrite_stdin']) {
+      denied(role.child(...stdin('git push origin HEAD\n', name)), PUSH, `codex child ${name} git push`)
+      silent(role.outside(...stdin('git push origin HEAD\n', name)), `codex outside ${name} git push`)
+    }
+    for (const [chars, pattern] of [['gh pr create --fill\n', GH], ['codex exec "fix it"\n', MODEL], [`node "${EXECUTOR}" 12 ${SHA}\n`, EXECUTOR_RUN], ['cd /r && git push\n', PUSH]]) {
+      denied(role.child(...stdin(chars)), pattern, `codex child write_stdin ${chars}`)
+    }
+    for (const chars of ['', 'y\n', 'ls -la\n', 'git status\n', '\u0003', undefined]) silent(role.child(...stdin(chars)), `codex child write_stdin ${JSON.stringify(chars)}`)
+    denied(role.child('write_stdin', { session_id: 7, chars: 7 }), /^flow child \(shell\)/, 'codex child write_stdin with chars that are no string')
+    denied(role.child('write_stdin', 'git push'), /^flow child \(shell\)/, 'codex child write_stdin with an input that is no object')
+    ok('a Codex child\'s write_stdin, under any name ending in write_stdin, is held like a Bash command; empty or absent chars, a poll, runs')
+
+    const every = [
+      ['git push --force origin main\n', /no bare force-push/], ['git commit --no-verify -m x\n', /no --no-verify/], ['gh issue create --title x\n', /^no-backlog policy \(flow\)/],
+      ['cargo publish\n', /cannot take back.*write_stdin/s], ['acp-mcp-call delegate_task \'{}\'\n', DETOUR],
+    ]
+    for (const [chars, pattern] of every) {
+      denied(role.outside(...stdin(chars), { cwd: plain }), pattern, `codex outside write_stdin ${chars}`)
+      denied(role.child(...stdin(chars), { cwd: plain }), /./, `codex child write_stdin ${chars}`)
+    }
+    denied(role.outside(...stdin('gh pr merge 12 --squash\n'), { cwd: managed }), /it runs `gh pr merge`.*land-merge\.mjs/s, 'codex outside write_stdin gh pr merge in a managed repo')
+    silent(role.outside(...stdin('gh pr merge 12 --squash\n'), { cwd: plain }), 'codex outside write_stdin gh pr merge in a plain repo')
+    for (const chars of ['', 'y\n', 'FLOW_SANCTION=prep gh issue create --title x\n', 'cargo publish --dry-run\n', 'git push --force-with-lease\n', undefined]) {
+      silent(role.outside(...stdin(chars), { cwd: managed }), `codex outside write_stdin ${JSON.stringify(chars)}`)
+    }
+    silent(role.outside('write_stdin', { session_id: 7, chars: 7 }), 'codex outside write_stdin with chars that are no string')
+    const claude = roles('claude')
+    silent(claude.outside(...stdin('git push --force origin main\n')), 'claude outside write_stdin')
+    silent(claude.child(...stdin('git push\n')), 'claude child write_stdin')
+    ok('in every Codex session write_stdin gets the git, backlog, publication, managed-merge and acp-mcp-call rules; Claude has no such tool and reads none')
   }
 
   section('the Claude role is the thread id T3 set')
@@ -530,6 +569,11 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
       const merge = traced('pre', host, preCall(host, randomUUID(), `${T3[host]}pull_request_merge`, {}, { cwd: plain }))
       silent(merge.run, `${host} traced merge`)
       assert.ok(policies(merge).includes('hook-policy.mjs'), `${host}: the merge rule never loaded hook-policy.mjs`)
+      if (host === 'codex') {
+        const stdin = traced('pre', host, preCall(host, randomUUID(), 'write_stdin', { session_id: 7, chars: 'ls\n' }))
+        silent(stdin.run, 'codex traced write_stdin')
+        assert.ok(policies(stdin).includes('git-policy.mjs') && policies(stdin).includes('hook-policy.mjs'), 'codex: write_stdin never loaded the shell policies')
+      }
       const fallback = traced('pre', host, preCall(host, randomUUID(), 'Bash', { command: ACP_FALLBACK }))
       silent(fallback.run, `${host} traced acp-mcp-call`)
       assert.ok(policies(fallback).includes('child-policy.mjs'), `${host}: a shell command naming acp-mcp-call never loaded child-policy.mjs`)
@@ -715,15 +759,28 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
     // Antigravity's names are the design's, not yet a live payload's; its adapter and its payload
     // fixtures have their own smoke.
     const agy = (toolName, toolInput = {}) => policy.childCallProblem({ host: 'antigravity', toolName, toolInput })
-    for (const name of ['invoke_subagent', 'define_subagent', 'manage_subagents', 'send_message', 'run_workflow', 'swarm', 'schedule']) assert.match(agy(name) ?? 'allowed', /\(no spawns\)/, name)
-    for (const name of ['ask_question', 'send_to_user']) assert.match(agy(name) ?? 'allowed', /\(no human questions\)/, name)
-    for (const name of ['list_resources', 'read_resource', 'call_mcp_tool']) assert.match(agy(name) ?? 'allowed', /\(MCP resources\)/, name)
+    for (const name of ['invoke_subagent', 'define_subagent', 'manage_subagents', 'send_message', 'run_workflow', 'swarm', 'schedule', 'browser_subagent', 'browser_agent', 'browser_start_agent']) {
+      assert.match(agy(name) ?? 'allowed', /\(no spawns\)/, name)
+    }
+    for (const name of ['ask_question', 'send_to_user', 'notify_user']) assert.match(agy(name) ?? 'allowed', /\(no human questions\)/, name)
+    for (const name of ['list_resources', 'list_resource_templates', 'read_resource', 'call_mcp_tool']) assert.match(agy(name) ?? 'allowed', /\(MCP resources\)/, name)
+    for (const name of ['browser_navigate', 'browser_click', 'read_browser_page']) assert.equal(agy(name), null, name)
+    for (const [name, input] of [
+      ['manage_task', { Action: 'send_input', TaskId: 't', Input: 'git push\n' }], ['manage_task', { Action: 'send_input', TaskId: 't', Text: 'git push\n' }],
+      ['manage_task', { Action: 'send_input', TaskId: 't', CommandLine: 'git push' }], ['send_command_input', { CommandId: 'c', Input: 'git push\n' }],
+    ]) assert.match(agy(name, input) ?? 'allowed', PUSH, `${name} ${JSON.stringify(input)}`)
+    for (const [name, input] of [['manage_task', { Action: 'send_input', TaskId: 't' }], ['manage_task', { Action: 'send_input', Input: 7 }], ['send_command_input', {}]]) {
+      assert.match(agy(name, input) ?? 'allowed', /\(shell\)/, `${name} ${JSON.stringify(input)}`)
+    }
+    for (const input of [{ Action: 'list' }, { Action: 'status', TaskId: 't' }, { Action: 'kill', TaskId: 't' }, { Action: 'send_input', TaskId: 't', Input: 'y\n' }, {}]) {
+      assert.equal(agy('manage_task', input), null, JSON.stringify(input))
+    }
     for (const tool of T3_READS) assert.equal(agy(`mcp_t3-code_${tool}`), null, tool)
     for (const name of ['mcp_t3-code_delegate_task', 'mcp_t3-code_pull_request_merge', 'mcp_other_tool', 'mcp__t3-code__read_issue']) assert.match(agy(name) ?? 'allowed', /\(MCP allowlist\)/, name)
     assert.match(agy('run_command', { command: 'git push' }) ?? 'allowed', /\(shell\)/)
     for (const name of ['view_file', 'write_to_file', 'Bash']) assert.equal(agy(name, { command: 'git push' }), null, name)
     assert.throws(() => policy.childCallProblem({ host: 'cursor', toolName: 'Bash', toolInput: {} }), /unknown host/)
-    ok('the antigravity table denies its spawn, question and resource tools and every mcp_ tool but T3\'s six reads, reads run_command\'s CommandLine, and an unknown host throws')
+    ok('the antigravity table denies its spawn, question and resource tools and every mcp_ tool but T3\'s six reads, reads run_command\'s CommandLine and the input manage_task or send_command_input sends a task, and an unknown host throws')
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true })

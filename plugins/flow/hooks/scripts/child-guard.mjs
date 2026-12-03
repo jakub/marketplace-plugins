@@ -22,13 +22,18 @@
 // A child's delegate_task or pull_request_merge is off its MCP allowlist and its acp-mcp-call is a
 // model CLI, so the first rule set has already denied them and the other three never run in a child.
 //
+// Codex's write_stdin types into a shell that is already running, and the Bash group's guards
+// never see it. So in every Codex session, child or not, stdinProblem puts its chars through the
+// rules a Bash command gets: backlog, git, managed merge, publication and acp-mcp-call. The tool's
+// hook name has not been read from a live payload, so any name ending in write_stdin is matched.
+//
 // The PreToolUse group matches every tool in every session, so the path an ordinary call takes is
-// the cost every tool call pays. Outside a child, a call that is neither of T3's two tools nor a
-// Bash command naming acp-mcp-call exits after stdin, one env read (Claude) or one existsSync
-// (Codex), and one string test on a Bash command. The policy modules, and the node:child_process
-// they bring, are imported only past that gate. The prompt path makes one string test for the
-// marker and stops there without one. test/flow/smoke-child-guard.mjs holds both, so new work goes
-// behind the gate.
+// the cost every tool call pays. Outside a child, a call that is none of T3's two tools, a Bash
+// command naming acp-mcp-call and Codex's write_stdin exits after stdin, one env read (Claude) or
+// one existsSync (Codex), and one string test on a Bash command. The policy modules, and the
+// node:child_process they bring, are imported only past that gate. The prompt path makes one
+// string test for the marker and stops there without one. test/flow/smoke-child-guard.mjs holds
+// both, so new work goes behind the gate.
 //
 // A body this cannot read exits open outside a child: a catch-all that failed closed would block
 // every tool call after a harness change. In a child everything it cannot read or check is denied.
@@ -64,7 +69,8 @@ async function pre(input) {
   const parentCall = tool === 'delegate_task' || tool === 'pull_request_merge'
   const command = readable && input.tool_name === 'Bash' && plainObject(input.tool_input) ? input.tool_input.command : undefined
   const fallback = typeof command === 'string' && command.includes('acp-mcp-call')
-  if (!child && !parentCall && !fallback) return
+  const stdin = host === 'codex' && readable && typeof input.tool_name === 'string' && input.tool_name.endsWith('write_stdin')
+  if (!child && !parentCall && !fallback && !stdin) return
 
   try {
     let reason
@@ -79,15 +85,29 @@ async function pre(input) {
     } else if (fallback) {
       const { acpCallProblem } = await import('../../lib/child-policy.mjs')
       reason = acpCallProblem({ host, command })
-    } else {
+    } else if (tool === 'pull_request_merge') {
       const { mergeToolDenialFor } = await import('../../lib/hook-policy.mjs')
       reason = mergeToolDenialFor({ cwd: input.cwd })
     }
+    if (!reason && stdin) reason = await stdinProblem(input)
     if (reason) answer(preToolDeny(reason))
   } catch (error) {
     complain(`pre: ${error.message}`)
     answer(preToolDeny('flow: the child guard could not check this call, so it is denied.'))
   }
+}
+
+async function stdinProblem(input) {
+  const chars = plainObject(input.tool_input) ? input.tool_input.chars : undefined
+  if (typeof chars !== 'string' || chars === '') return null
+  const { backlogProblem, gitProblem } = await import('../../lib/git-policy.mjs')
+  const { mergeDenialFor, publishReason } = await import('../../lib/hook-policy.mjs')
+  const { acpCallProblem } = await import('../../lib/child-policy.mjs')
+  const registry = () => {
+    const reason = publishReason(chars)
+    return reason && `${reason} A hook cannot ask about text typed into a running shell, so publication through write_stdin is blocked. Run the publish as a command of its own.`
+  }
+  return backlogProblem(chars) ?? gitProblem(chars) ?? mergeDenialFor({ command: chars, cwd: input.cwd }) ?? registry() ?? acpCallProblem({ host, command: chars })
 }
 
 async function main() {

@@ -26,6 +26,12 @@
 //                         delegate_task or pull_request_merge is refused, because the parent rule
 //                         and the merge rule read the MCP tool's call and cannot read a shell
 //                         string's JSON.
+//   mcpCallProblem        a parent on Antigravity: `call_mcp_tool` aimed at the same two tools is
+//                         refused for the same reason.
+//   shellText             the text a call hands a shell, so an adapter can put it through every
+//                         shell rule: the shell tool's command, and input written to a shell that
+//                         is already running (Codex `write_stdin`, Antigravity `manage_task` with
+//                         Action `send_input`, and `send_command_input`).
 //
 // Tool names differ by host and are matched exactly, from HOSTS below. Claude's and Codex's were
 // read from live hook payloads (test/flow/fixtures/cp0/pretooluse-tool-names.json). Codex 0.173.0
@@ -51,9 +57,14 @@ const oneOf = (...names) => {
 const T3_READS = ['read_issue', 'list_issues', 'pull_request_read', 'pull_request_list', 'read_pull_request_guide', 'ci_logs']
 const CONTEXT7 = ['mcp__claude_ai_Context7__resolve-library-id', 'mcp__claude_ai_Context7__query-docs']
 
+const CODEX_AGENTS = oneOf('spawn_agents_on_csv', 'send_input', 'resume_agent', 'wait_agent', 'close_agent')
+const AGY_AGENTS = oneOf('invoke_subagent', 'define_subagent', 'manage_subagents', 'send_message', 'run_workflow', 'swarm', 'schedule')
+
 // Per host: the prefix every MCP tool name carries, the allowlisted MCP tools that are not T3's,
 // the tools that start or drive another agent, the tools that ask the human, the unprefixed tools
-// that reach an MCP server, and the shell tool with the field its command arrives in.
+// that reach an MCP server, and the text a call hands a shell. `shell` answers undefined for a
+// call that hands a shell nothing and null for one whose text is missing. Codex's write_stdin
+// polls with no chars, so a missing `chars` there is empty text.
 const HOSTS = {
   claude: {
     mcp: 'mcp__',
@@ -61,24 +72,35 @@ const HOSTS = {
     spawns: oneOf('Agent', 'Task', 'Workflow', 'SendMessage', 'CronCreate', 'RemoteTrigger', 'ScheduleWakeup'),
     questions: oneOf('AskUserQuestion'),
     resources: oneOf('ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool'),
-    shell: { tool: 'Bash', field: 'command' },
+    shell: (name, input) => (name === 'Bash' ? input.command ?? null : undefined),
   },
   codex: {
     mcp: 'mcp__',
     docs: [],
-    spawns: (name) => name.endsWith('spawn_agent') || name.startsWith('collaboration'),
+    spawns: (name) => name.endsWith('spawn_agent') || name.startsWith('collaboration') || CODEX_AGENTS(name),
     questions: oneOf('request_user_input', 'request_user_input_async'),
     resources: oneOf('list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'),
-    shell: { tool: 'Bash', field: 'command' },
+    shell: (name, input) => (name === 'Bash' ? input.command ?? null : name.endsWith('write_stdin') ? input.chars ?? '' : undefined),
   },
   antigravity: {
     mcp: 'mcp_',
     docs: [],
-    spawns: oneOf('invoke_subagent', 'define_subagent', 'manage_subagents', 'send_message', 'run_workflow', 'swarm', 'schedule'),
-    questions: oneOf('ask_question', 'send_to_user'),
-    resources: oneOf('list_resources', 'read_resource', 'call_mcp_tool'),
-    shell: { tool: 'run_command', field: 'CommandLine' },
+    spawns: (name) => AGY_AGENTS(name) || /^browser_.*agent/.test(name),
+    questions: oneOf('ask_question', 'send_to_user', 'notify_user'),
+    resources: oneOf('list_resources', 'list_resource_templates', 'read_resource', 'call_mcp_tool'),
+    shell: (name, input) => {
+      if (name === 'run_command') return input.CommandLine ?? null
+      if (name === 'send_command_input' || (name === 'manage_task' && input.Action === 'send_input')) return input.Input ?? input.Text ?? input.CommandLine ?? null
+      return undefined
+    },
   },
+}
+
+export function shellText(host, toolName, toolInput) {
+  const readable = plainObject(toolInput)
+  const text = HOSTS[host].shell(toolName, readable ? toolInput : {})
+  if (text === undefined) return undefined
+  return readable && typeof text === 'string' ? text : null
 }
 
 /**
@@ -103,12 +125,9 @@ export function childCallProblem({ host, toolName, toolInput }) {
   if (rules.resources(toolName)) {
     return `flow child (MCP resources): ${quote(toolName)} reaches an MCP server around the allowlist, and a delegated child reaches MCP only through its allowlisted tools. Report what you needed instead.`
   }
-  if (toolName === rules.shell.tool) {
-    const command = plainObject(toolInput) ? toolInput[rules.shell.field] : undefined
-    if (typeof command !== 'string') return 'flow child (shell): the command could not be read, so it is denied.'
-    return shellProblem(command)
-  }
-  return null
+  const command = shellText(host, toolName, toolInput)
+  if (command === null) return 'flow child (shell): the command could not be read, so it is denied.'
+  return command === undefined ? null : shellProblem(command)
 }
 
 /** Why this delegate_task call is refused, or null. toolInput is the call's arguments; each reason says what to pass. */
@@ -220,6 +239,7 @@ function shellProblem(command) {
 }
 
 export function acpCallProblem({ host, command }) {
+  if (!command.includes(ACP_CALL)) return null
   for (const { name, args, unquote } of commandsIn(command)) {
     const words = [name, ...args]
     const at = words.findIndex((word) => basename(word) === ACP_CALL)
@@ -227,6 +247,16 @@ export function acpCallProblem({ host, command }) {
     if (tool) return detourProblem(host, tool, '`acp-mcp-call` in the shell')
   }
   return null
+}
+
+export function mcpCallProblem(toolInput) {
+  const input = plainObject(toolInput) ? toolInput : {}
+  const named = (...keys) => keys.map((key) => input[key]).find((value) => typeof value === 'string')
+  const server = named('ServerName', 'server', 'serverName')
+  const name = named('ToolName', 'tool', 'toolName') ?? ''
+  const tool = t3Tool('antigravity', name) ?? name
+  if (!GUARDED_T3.has(tool) || (server !== undefined && !/^t3[-_]code$/.test(server))) return null
+  return detourProblem('antigravity', tool, '`call_mcp_tool`')
 }
 
 const detourProblem = (host, tool, via) =>

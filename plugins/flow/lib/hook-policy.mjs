@@ -187,6 +187,9 @@ function mergeShapes(command) {
   return [...found]
 }
 
+/** Whether mergeDenialFor would ask about this command's repository. An adapter with no directory to ask about uses it. */
+export const looksLikeMerge = (command) => mergeShapes(command).length > 0
+
 const EXECUTOR = join(dirname(dirname(fileURLToPath(import.meta.url))), 'scripts', 'land-merge.mjs')
 
 // The marker committed at HEAD is the opt-in, so a deleted working-tree copy does not opt out
