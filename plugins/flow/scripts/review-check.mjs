@@ -14,8 +14,9 @@
 // off: a seat that marked source `binary` there would take it out of the required set. A path is
 // binary when its blob at head, or at base for a path head no longer has, holds a NUL byte in its
 // first 8000 bytes, which is git's own test with no attributes. A binary path is reported under
-// `binary`, outside the required set. A path with no blob at either revision, a submodule for
-// one, is text.
+// `binary`, outside the required set. A path where head holds something other than a blob, a
+// submodule's gitlink for one, is text and required, whatever base held there. So is a path with
+// no blob at either revision.
 // Each result puts an expected text path in one of three places:
 //   read          listed under coverage.read alone      accounted for
 //   insufficient  listed under partial or unopened      never counts as reviewed, whatever read says
@@ -73,8 +74,20 @@ function blobStart(root, revision, path) {
   return run.error || run.status === 0 ? run.stdout.subarray(0, SNIFF_BYTES) : null
 }
 
-function isBinary(root, base, head, path) {
-  const start = blobStart(root, head, path) ?? blobStart(root, base, path)
+// What a revision's tree holds at each path: `blob` for a file or a symlink, `commit` for a gitlink.
+function entryTypes(root, revision) {
+  const types = new Map()
+  for (const row of git(root, ['ls-tree', '-r', '-z', '--full-tree', revision]).split('\0').filter(Boolean)) {
+    const tab = row.indexOf('\t')
+    types.set(row.slice(tab + 1), row.slice(0, tab).split(' ')[1])
+  }
+  return types
+}
+
+function isBinary(root, base, head, path, atHead) {
+  const held = atHead.get(path)
+  if (held !== undefined && held !== 'blob') return false
+  const start = blobStart(root, held === 'blob' ? head : base, path)
   return start !== null && start.includes(0)
 }
 
@@ -127,7 +140,8 @@ function main() {
     base = git(root, ['rev-parse', '--verify', `${args.base}^{commit}`]).trim()
     head = git(root, ['rev-parse', '--verify', `${args.head}^{commit}`]).trim()
     const paths = diffPaths(git(root, ['diff', '--no-ext-diff', '--numstat', '-z', '--no-renames', base, head]))
-    binary = paths.filter((path) => isBinary(root, base, head, path))
+    const atHead = entryTypes(root, head)
+    binary = paths.filter((path) => isBinary(root, base, head, path, atHead))
     const sniffed = new Set(binary)
     text = paths.filter((path) => !sniffed.has(path))
   } catch (error) {

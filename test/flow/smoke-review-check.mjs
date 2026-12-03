@@ -2,9 +2,10 @@
 // Smoke for lib/review-contract.mjs and scripts/review-check.mjs, run as a child process against
 // real temp git repos. It covers a clean pass, missed paths, an all-`unopened` and a `partial`-only
 // result (both insufficient), binary files set apart by their bytes whatever any attributes file
-// says, a rename (old and new path both expected), a deletion, several result files read as one,
-// a schema-invalid result and a run with no --result (stdin is never read). It also holds the
-// marked block in claude/agents/reader.md byte for byte to REVIEW_INSTRUCTION.
+// says, a file that became a gitlink (required as text, whatever its base bytes were), a rename
+// (old and new path both expected), a deletion, several result files read as one, a
+// schema-invalid result and a run with no --result (stdin is never read). It also holds the marked
+// block in claude/agents/reader.md byte for byte to REVIEW_INSTRUCTION.
 //
 // Run: node test/flow/smoke-review-check.mjs
 import assert from 'node:assert/strict'
@@ -195,6 +196,31 @@ ok('a path listed under read and also under partial or unopened is insufficient'
   assert.deepEqual([...skipped.report.binary].sort(), ['big.bin', 'early-nul.dat', 'old.png', 'shot.png'])
   assert.equal(run(local, before, after, result(SOURCE)).status, 0)
   ok('binary is read from the bytes, a NUL in the first 8000 of the head blob or of the base blob for a deletion, so .git/info/attributes marking source binary changes nothing')
+}
+{
+  const links = repo('gitlinks')
+  put(links, 'vendor/blob.bin', PNG)
+  put(links, 'vendor/text.txt', 'text\n')
+  put(links, 'vendor/gone.bin', PNG)
+  put(links, 'keep.txt', 'keep\n')
+  const before = commit(links, 'base')
+  const pinned = git(links, 'rev-parse', 'HEAD')
+  git(links, 'rm', '-q', 'vendor/blob.bin', 'vendor/text.txt', 'vendor/gone.bin')
+  for (const path of ['vendor/blob.bin', 'vendor/text.txt', 'vendor/new']) git(links, 'update-index', '--add', '--cacheinfo', `160000,${pinned},${path}`)
+  git(links, 'commit', '-q', '-m', 'turn two files into submodules and add a third')
+  const after = git(links, 'rev-parse', 'HEAD')
+  assert.match(git(links, 'ls-tree', after, 'vendor/blob.bin'), /^160000 commit /, 'the control failed: vendor/blob.bin is no gitlink at head')
+  const LINKS = ['vendor/blob.bin', 'vendor/new', 'vendor/text.txt']
+  const skipped = run(links, before, after, result([]))
+  assert.equal(skipped.status, 1, 'a binary blob that became a gitlink passed unread')
+  assert.deepEqual([...skipped.report.unaccounted].sort(), LINKS)
+  assert.deepEqual([...skipped.report.expected].sort(), LINKS)
+  assert.deepEqual(skipped.report.binary, ['vendor/gone.bin'])
+  assert.equal(run(links, before, after, result(LINKS)).status, 0)
+  const back = run(links, after, before, result([]))
+  assert.deepEqual([...back.report.binary].sort(), ['vendor/blob.bin', 'vendor/gone.bin'], 'a gitlink that became a binary blob is not read from its head bytes')
+  assert.deepEqual([...back.report.unaccounted].sort(), ['vendor/new', 'vendor/text.txt'])
+  ok('a path that is a gitlink at head is text and required, even where base held a binary blob there; the base blob is read only for a path head no longer has')
 }
 {
   const first = result(['a.txt', 'gone.txt'])
