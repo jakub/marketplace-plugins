@@ -51,17 +51,19 @@ Taste scores are `Fable 5.2` (10), `Neon 4` (10 writing/docs, on trial elsewhere
 
 Same-family models share blind spots, so reviews cross families. On larger `standard` or `high` diffs, pair one deep OpenAI pass with 2-4 parallel split lanes (`Terra` or `Sol med`), plus `Neon` through round 3 in T3 (rounds 4-5 use `babysit`'s significance gate). Split lanes run alone only on `low` risk or early checkpoints. For a second design view, run an independent pass from another lab.
 
-Report a refusal as a typed result, never a chat reply. For `reasoning_extraction`, revise the prompt. After two refusals, stop and ask the user.
+Report a refusal and the work it blocked. For `reasoning_extraction`, revise the prompt. After two refusals, stop and ask the user.
 
 ## Hosts
 
-Never call a model through the shell, where flow can't contain or track it. Set model and effort on every seat call. In T3 Code, route seats per T3's instructions or `flow_delegate` across families. Outside T3 (Claude Code or Codex), reach other families only via `flow_delegate`.
+Never call a model through the shell. Set model and effort on every seat. In T3 Code, cross-family seats use `delegate_task` with `role: "general"`, `<flow-child>` alone on line 1, and explicit `runtimeMode` (`auto` for Claude/Codex, `full-access` for `antigravity`, never `inherit`). Outside T3, use native same-family seats only; stages needing cross-family review stop before claiming or changing anything and say to run in T3.
 
-**Claude Code.** `Agent` sets model and effort. Ask the user with `AskUserQuestion`, never in prose.
+* Gemini has a broken `auto` permissions mode. Always spawn it Full Access instead.
 
-**Codex.** `spawn_agent` sets model and effort. Pass `fork_turns: "none"` on pipeline seats so they start without your history. Children inherit all your tools with no depth cap. Ask with up to 4 numbered options (recommended first), then end your turn.
+**Claude Code.** `Agent` sets model and effort. Ask with `AskUserQuestion`, never in prose.
 
-**Antigravity.** Use `invoke_subagent` for native seats and `delegate_task` (`thought_level` for Gemini) for cross-lab or custom-option seats. Ask with `ask_question`.
+**Codex.** `spawn_agent` sets model and effort (`fork_turns: "none"` on pipeline seats). Children inherit all tools with no depth cap. Ask with up to 4 numbered options (recommended first), then end your turn.
+
+**Antigravity.** `invoke_subagent` for native seats, `delegate_task` (`thought_level`) across labs. Ask with `ask_question`.
 
 <!-- flow-charter: seat rules. Everything below this line is also delivered to every seat. -->
 
