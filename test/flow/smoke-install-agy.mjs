@@ -7,9 +7,10 @@
 // plugins.json keeps its other keys and entries and gains exactly one flow entry, which a re-run
 // replaces; a version directory that exists is reused, never rewritten; HEAD with a dirty
 // plugins/flow is refused and an explicit --ref is not; a ref without the agy manifest, a ref that
-// holds a symlink, an unreadable plugins.json and a bad flag are refused; plugins.json is written
-// through a symlink, one whose target does not exist yet included, and a symlink loop is refused
-// with nothing written; `~` in a flag is the home directory; --dry-run writes nothing.
+// holds a symlink, an unreadable plugins.json and a bad flag are refused, and so is a value flag
+// whose value is another flag, as in `--dest --dry-run`; plugins.json is written through a
+// symlink, one whose target does not exist yet included, and a symlink loop is refused with
+// nothing written; `~` in a flag is the home directory; --dry-run writes nothing.
 // Run: node test/flow/smoke-install-agy.mjs
 
 import assert from 'node:assert/strict'
@@ -244,6 +245,20 @@ try {
     const run = install(...args)
     assert.equal(run.status, 2, `${args.join(' ')}: exit ${run.status}`)
     assert.match(run.stderr, /^usage: install-agy\.mjs/)
+  }
+  {
+    const before = readFileSync(pluginsJson, 'utf8')
+    const versions = readdirSync(dest).sort()
+    for (const args of [['--dest', '--dry-run'], ['--ref', '--dry-run'], ['--plugins-json', '--dry-run'], ['--dest', '--ref', 'HEAD'], ['--dry-run', '--dest', '--dry-run'], ['--ref', 'HEAD', '--dest', '--plugins-json']]) {
+      const run = install(...args)
+      assert.equal(run.status, 2, `${args.join(' ')}: exit ${run.status}, ${run.lines.join(' | ')}`)
+      assert.match(run.stderr, /^usage: install-agy\.mjs/, args.join(' '))
+      assert.deepEqual(run.lines, [], `${args.join(' ')}: a usage error printed a result`)
+    }
+    assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('-')), [], 'a flag was taken as a directory to install into')
+    assert.equal(readFileSync(pluginsJson, 'utf8'), before, 'a usage error wrote plugins.json')
+    assert.deepEqual(readdirSync(dest).sort(), versions, 'a usage error wrote a version directory')
+    ok('a value flag whose value is missing or is another flag is a usage error that writes nothing, so `--dest --dry-run`, which the child guard reads as a dry run, never installs')
   }
   assert.equal(existsSync(join(env.HOME, '.gemini')) || existsSync(join(env.HOME, '.local')), false, 'the installer wrote to its default paths under HOME')
   ok('a bad flag exits 2 with the usage line, and nothing was written to the default ~/.gemini or ~/.local')

@@ -35,7 +35,9 @@
 // two copies; an entry whose `exclude` names flow cannot.
 //
 // Prints one JSON line on stdout: {"ok":true,...} with exit 0, or {"ok":false,"error":...} with
-// exit 1. A usage error exits 2.
+// exit 1. A usage error exits 2 and writes nothing: an unknown flag, or --ref, --dest or
+// --plugins-json with no value or with a value that starts with `--`. So `--dest --dry-run` is
+// refused, never an install into a directory named --dry-run.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -55,7 +57,7 @@ function parse(argv) {
   for (let at = 0; at < argv.length; at++) {
     const flag = argv[at]
     if (flag === '--dry-run') options.dryRun = true
-    else if (valued[flag] && typeof argv[at + 1] === 'string' && argv[at + 1] !== '') options[valued[flag]] = argv[++at]
+    else if (valued[flag] && typeof argv[at + 1] === 'string' && argv[at + 1] !== '' && !argv[at + 1].startsWith('--')) options[valued[flag]] = argv[++at]
     else return null
   }
   return options
