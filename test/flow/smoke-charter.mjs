@@ -47,6 +47,13 @@ try {
   assert.equal(charter.split('\n').filter((line) => line.trimEnd() === SEAT_MARKER).length, 1)
   ok('the charter carries exactly one seat marker')
 
+  const GEMINI_LINE = '* Gemini has a broken `auto` permissions mode. Always spawn it Full Access instead.'
+  assert.ok(charter.split('\n').map((line) => line.trimEnd()).includes(GEMINI_LINE), 'the charter lost the verbatim Gemini permissions line')
+  const DELETED_TOOLS = [['flow', '_delegate'], ['delegate', '_to_'], ['delegation', '_'], ['seat', '.mjs'], ['seat', '-guard']].map((parts) => parts.join(''))
+  const namedDeleted = DELETED_TOOLS.filter((name) => charter.includes(name))
+  assert.deepEqual(namedDeleted, [], `the charter still names deleted tools: ${namedDeleted.join(', ')}`)
+  ok('the charter keeps the verbatim Gemini permissions line and names no deleted tool')
+
   // The issue's routing lines. Each routing check reports why a text fails, so the controls below
   // can prove that reverting either line, or the whole file to its pre-plans form, is caught.
   const SHOW_LINE = 'When reporting to the user, show visuals instead of prose: chart compared numbers, diagram structural code changes, and screenshot UI changes. Pick the tier with `plans:show` if installed, or sketch inline.'

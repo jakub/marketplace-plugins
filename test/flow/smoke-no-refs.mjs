@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Smoke for dead references: no code names the delegation server, the seat layer or their launchers,
-// all deleted in issue #57. The needles are built from fragments so this file never matches itself.
-// SCOPE is the one list to widen when the check should cover docs and skills as well.
+// Smoke for dead references: nothing in plugins/, scripts/, test/, README.md, AGENTS.md or
+// .coderabbit.yaml names the delegation server, the seat layer or their launchers, all deleted
+// in issue #57. The needles are built from fragments so this file never matches itself.
 // Run: node test/flow/smoke-no-refs.mjs
 
 import assert from 'node:assert/strict'
@@ -12,17 +12,12 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 const SCOPE = [
-  'plugins/flow/lib',
-  'plugins/flow/hooks',
-  'plugins/flow/scripts',
-  'plugins/flow/bin',
-  'plugins/flow/claude',
-  'plugins/flow/hooks.json',
-  'plugins/flow/.claude-plugin/plugin.json',
-  'plugins/flow/.codex-plugin/plugin.json',
-  'plugins/flow/.antigravity-plugin/plugin.json',
+  'plugins',
   'scripts',
   'test',
+  'README.md',
+  'AGENTS.md',
+  '.coderabbit.yaml',
 ]
 
 const NEEDLES = [
