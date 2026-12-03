@@ -1,5 +1,5 @@
 {
-  "description": "flow: charter injection at session and subagent start, plus no-backlog, git, publish, protected-file and T3 seat guards, plus an MCP elicitation decline in seats.",
+  "description": "flow: charter injection at session and subagent start, plus no-backlog, git, publish, protected-file and child guards.",
   "hooks": {
     "SessionStart": [
       {
@@ -59,41 +59,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/seat-guard.mjs\" pre claude",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/child-guard.mjs\" pre claude",
             "timeout": 10
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/seat-guard.mjs\" prompt claude",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/seat-guard.mjs\" stop claude",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "Elicitation": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/scripts/elicitation-guard.mjs\"",
-            "timeout": 5
           }
         ]
       }

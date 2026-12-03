@@ -148,58 +148,40 @@ try {
   }
 
   // Codex keys a hook's trust by its position and hashes its command string, so a group inserted
-  // ahead of these, or an edited command, silently untrusts a hook a human already trusted. This
-  // table is literal, copied from hooks/codex.json before the seat guard was added, and is never
-  // regenerated from the file: a new group goes after these, never between them.
+  // ahead of these, or an edited command, silently untrusts a hook a human already trusted. The
+  // first six entries are literal, copied from hooks/codex.json before the child guard replaced the
+  // seat guard, and are never regenerated from the file: a new group goes after these, never between them.
   const CODEX_TRUSTED = {
     'PreToolUse:0:0': 'node "${PLUGIN_ROOT}/hooks/scripts/no-backlog-guard.mjs"',
     'PreToolUse:0:1': 'node "${PLUGIN_ROOT}/hooks/scripts/git-guard.mjs"',
     'PreToolUse:0:2': 'node "${PLUGIN_ROOT}/hooks/scripts/publish-guard-codex.mjs"',
     'PreToolUse:1:0': 'node "${PLUGIN_ROOT}/hooks/scripts/protect-files-codex.mjs"',
     'SessionStart:0:0': 'node "${PLUGIN_ROOT}/hooks/scripts/inject-charter.mjs" session codex',
-    'SessionStart:1:0': 'node "${PLUGIN_ROOT}/scripts/install-delegate.mjs" install',
     'SubagentStart:0:0': 'node "${PLUGIN_ROOT}/hooks/scripts/inject-charter.mjs" subagent codex',
+    'PreToolUse:2:0': 'node "${PLUGIN_ROOT}/hooks/scripts/child-guard.mjs" pre codex',
+    'UserPromptSubmit:0:0': 'node "${PLUGIN_ROOT}/hooks/scripts/child-guard.mjs" prompt codex',
   }
   const codexHooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'codex.json'), 'utf8')).hooks
   for (const [key, command] of Object.entries(CODEX_TRUSTED)) {
     const [event, group, handler] = key.split(':')
     assert.equal(codexHooks[event]?.[Number(group)]?.hooks?.[Number(handler)]?.command, command, `hooks/codex.json moved or changed ${key}`)
   }
+  const codexHandlers = Object.values(codexHooks).flat().flatMap((group) => group.hooks)
+  assert.equal(codexHandlers.length, Object.keys(CODEX_TRUSTED).length, 'hooks/codex.json registers a handler this table does not list')
+  assert.deepEqual(Object.keys(codexHooks).sort(), ['PreToolUse', 'SessionStart', 'SubagentStart', 'UserPromptSubmit'])
   assert.equal(codexHooks.PreToolUse[0].matcher, 'Bash')
   assert.equal(codexHooks.PreToolUse[1].matcher, 'apply_patch|Edit|Write')
+  assert.equal(codexHooks.PreToolUse[2].matcher, '.*')
   assert.equal(codexHooks.PreToolUse[0].hooks.length, 3)
+  assert.equal(codexHooks.UserPromptSubmit[0].hooks[0].additionalContextLimit, 6000)
   ok(`hooks/codex.json keeps all ${Object.keys(CODEX_TRUSTED).length} trusted hooks at their positions with their command strings`)
 
-  // Codex caps a hook's additionalContext by this limit, in tokens; the seat context inlines the
-  // answer schema while the whole context stays within 6000 bytes, which no tokenizer counts as
-  // more than 6000 tokens, so the prompt hook asks for more than the default.
-  const promptLimit = { claude: {}, codex: { additionalContextLimit: 6000 } }
-  for (const [file, variable, host, matcher] of [['claude.json', 'CLAUDE_PLUGIN_ROOT', 'claude', '*'], ['codex.json', 'PLUGIN_ROOT', 'codex', '.*']]) {
-    const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', file), 'utf8'))
-    const command = (mode) => `node "\${${variable}}/hooks/scripts/seat-guard.mjs" ${mode} ${host}`
-    const seatGroups = (event) => (hooks[event] ?? []).filter((group) => group.hooks.some((hook) => hook.command.includes('seat-guard.mjs')))
-    const pre = hooks.PreToolUse.at(-1)
-    assert.deepEqual(seatGroups('PreToolUse'), [pre], `hooks/${file}: the seat guard is not the last PreToolUse group alone`)
-    assert.deepEqual(pre, { matcher, hooks: [{ type: 'command', command: command('pre'), timeout: 10 }] })
-    assert.deepEqual(hooks.UserPromptSubmit, [{ hooks: [{ type: 'command', command: command('prompt'), timeout: 10, ...promptLimit[host] }] }])
-    assert.deepEqual(hooks.Stop, [{ hooks: [{ type: 'command', command: command('stop'), timeout: 30 }] }])
-    for (const event of Object.keys(hooks).filter((name) => !['PreToolUse', 'UserPromptSubmit', 'Stop'].includes(name))) {
-      assert.deepEqual(seatGroups(event), [], `hooks/${file} registers the seat guard on ${event}`)
-    }
-    ok(`hooks/${file} registers the seat guard as the last PreToolUse group, matcher ${JSON.stringify(matcher)}, on UserPromptSubmit${host === 'codex' ? ' with a 6000-token context limit' : ''}, and on Stop with a 30 s timeout`)
-  }
-
-  // The elicitation guard is Claude-only: Codex 0.164.0 has no Elicitation event, so it registers nowhere in codex.json.
   const claudeHooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'claude.json'), 'utf8')).hooks
-  assert.deepEqual(claudeHooks.Elicitation, [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/elicitation-guard.mjs"', timeout: 5 }] }])
-  assert.equal(codexHooks.Elicitation, undefined, 'hooks/codex.json registers an Elicitation event')
-  for (const [file, hooks] of [['claude.json', claudeHooks], ['codex.json', codexHooks]]) {
-    for (const event of Object.keys(hooks).filter((name) => file === 'codex.json' || name !== 'Elicitation')) {
-      const found = (hooks[event] ?? []).some((group) => group.hooks.some((hook) => hook.command.includes('elicitation-guard.mjs')))
-      assert.equal(found, false, `hooks/${file} registers the elicitation guard on ${event}`)
-    }
-  }
-  ok('hooks/claude.json registers the elicitation guard on Elicitation alone, with no matcher; hooks/codex.json registers none')
+  assert.deepEqual(Object.keys(claudeHooks).sort(), ['PreToolUse', 'SessionStart', 'SubagentStart'], 'hooks/claude.json registers an event beyond session, subagent and tool use')
+  assert.deepEqual(claudeHooks.PreToolUse.at(-1), { matcher: '*', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/child-guard.mjs" pre claude', timeout: 10 }] })
+  const claudeChildGroups = claudeHooks.PreToolUse.filter((group) => group.hooks.some((hook) => hook.command.includes('child-guard.mjs')))
+  assert.equal(claudeChildGroups.length, 1, 'hooks/claude.json registers the child guard more than once')
+  ok('hooks/claude.json registers the child guard as the last PreToolUse group, matcher "*", and no prompt, stop or elicitation hook')
 
   const seat = seatPayload(charter)
   for (const host of ['claude', 'codex']) {

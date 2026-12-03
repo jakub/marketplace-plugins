@@ -1,26 +1,13 @@
 {
   "name": "flow",
   "version": "0.45.0",
-  "description": "The prep → issue → land development pipeline: stage skills, hooks, cross-family delegation, and the engineering charter.",
+  "description": "The prep → issue → land development pipeline: stage skills, hooks, and the engineering charter.",
   "author": {
     "name": "jakub"
   },
   "hooks": "./hooks/claude.json",
   "agents": [
     "./claude/agents/implementer.md",
-    "./claude/agents/reader.md",
-    "./claude/agents/bridge.md"
-  ],
-  "mcpServers": {
-    "flow_delegate": {
-      "command": "node",
-      "args": [
-        "${CLAUDE_PLUGIN_ROOT}/delegate/main.mjs",
-        "mcp",
-        "--host",
-        "claude"
-      ],
-      "timeout": 7500000
-    }
-  }
+    "./claude/agents/reader.md"
+  ]
 }

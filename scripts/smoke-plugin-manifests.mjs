@@ -63,26 +63,6 @@ for (const listed of marketplace.plugins) {
     assert.equal(agy.version, listed.version, `${name} Antigravity version matches marketplace`)
     assert.equal(agy.description, listed.description, `${name} Antigravity description matches marketplace`)
   }
-  if (name === 'flow') {
-    // Both hosts run the same delegate/main.mjs: Claude by plugin-root path, Codex through the
-    // bin/flow-delegate dispatcher on PATH, which resolves the cache copy named by --flow-version.
-    const claudeDelegation = claude.mcpServers?.flow_delegate
-    assert.equal(claudeDelegation?.command, 'node', 'flow Claude MCP runs under node')
-    assert.deepEqual(claudeDelegation?.args, ['${CLAUDE_PLUGIN_ROOT}/delegate/main.mjs', 'mcp', '--host', 'claude'], 'flow Claude MCP runs the delegate server for its host')
-    assert.ok(existsSync(join(pluginRoot, 'delegate', 'main.mjs')), 'flow delegate entry exists')
-    assert.equal(claudeDelegation?.timeout, 7_500_000, 'flow Claude MCP timeout outlives the maximum job budget')
-    const codexDelegation = readJson(join(pluginRoot, '.mcp.json')).flow_delegate
-    assert.equal(codexDelegation.command, 'flow-delegate', 'flow Codex MCP uses the installed dispatcher')
-    assert.ok(existsSync(join(pluginRoot, 'bin', 'flow-delegate')), 'flow Codex dispatcher exists')
-    assert.deepEqual(codexDelegation.args.slice(0, 2), ['--flow-version', listed.version], 'flow Codex MCP pins the manifest version')
-    assert.ok(!Object.hasOwn(codexDelegation, 'cwd'), 'flow Codex MCP inherits the host session cwd')
-    assert.deepEqual(codexDelegation?.args?.slice(-2), ['--host', 'codex'], 'flow Codex MCP pins its host')
-    assert.equal(codexDelegation?.tool_timeout_sec, 7_500, 'flow Codex MCP timeout outlives the maximum job budget')
-    // Omitted cwd makes Codex start the dispatcher in the session directory, which is the server's
-    // only root. CODEX_HOME selects the plugin cache the dispatcher reads, never workspace authority.
-    assert.deepEqual(codexDelegation?.env_vars, ['CODEX_HOME'], 'flow Codex MCP forwards CODEX_HOME only')
-  }
-
   // Every ${CLAUDE_PLUGIN_ROOT} path Claude will run has to resolve inside the plugin. Claude
   // reads the hooks file the manifest names, and finds hooks/hooks.json by convention when it
   // names none, so that file's presence is the registration. Flow names hooks/claude.json, because
