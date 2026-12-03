@@ -153,6 +153,10 @@ export function publishReason(command) {
 // a space in it is quoted, and the bare reading blanks quoted text. The REST path and the GraphQL
 // mutation are nearly always quoted, so those two read the segment's open text once its bare text
 // is a `gh api` call.
+//
+// T3 gives an agent its own merge, the pull_request_merge tool, which no shell rule sees. The
+// adapter that reads tool names asks mergeToolDenialFor about that call, and the answer is the
+// same denial.
 const GH = String.raw`(?:^|\s)(?:\S*/)?gh\s+(?:\S+\s+)*?`
 const PR_MERGE = new RegExp(`${GH}pr\\s+merge(?:\\s|$)`)
 const GH_API = new RegExp(`${GH}api(?:\\s|$)`)
@@ -193,6 +197,20 @@ function isManagedRepo(cwd) {
   }
 }
 
+const sessionDir = (cwd) => (typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd())
+
+const managedMergeDenial = (shapes) =>
+  `flow: this looks like a pull request merge (${shapes.join('; ')}), and this repository opts into flow's ` +
+    'merge guardrail with a committed .flow/managed file. Merges here run through the executor: ' +
+    `\`node "${EXECUTOR}" <pr-number> <expected-head-sha> [--reviewed <sha>] [--accept-flake <check>:<test>]...\`, with the full ` +
+    '40-character head SHA you read from `gh pr view`. It derives the repository from origin and runs the land ' +
+    'gates itself. It refuses a pull request that is not open, is a draft, has moved off that head, is not based on ' +
+    'the default branch or is behind it, or has auto-merge or a merge queue armed. It also refuses one with a ' +
+    'pending, failed or unknown check that the base branch\'s known flakes do not excuse, with an unresolved ' +
+    'review thread, or with a patch other than the one at the --reviewed head. It merges with ' +
+    '--match-head-commit and confirms by re-reading the pull request. Run it when ' +
+    'the human has asked to land this pull request, and act on each stop it reports.'
+
 /**
  * The reason this command must not run as written, or null. One decision, both hosts.
  *
@@ -205,16 +223,16 @@ export function mergeDenialFor({ command, cwd }) {
   if (typeof command !== 'string') return null
   const shapes = mergeShapes(command)
   if (shapes.length === 0) return null
-  if (!isManagedRepo(typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd())) return null
+  return isManagedRepo(sessionDir(cwd)) ? managedMergeDenial(shapes) : null
+}
 
-  return `flow: this looks like a pull request merge (${shapes.join('; ')}), and this repository opts into flow's ` +
-    'merge guardrail with a committed .flow/managed file. Merges here run through the executor: ' +
-    `\`node "${EXECUTOR}" <pr-number> <expected-head-sha> [--reviewed <sha>] [--accept-flake <check>:<test>]...\`, with the full ` +
-    '40-character head SHA you read from `gh pr view`. It derives the repository from origin and runs the land ' +
-    'gates itself. It refuses a pull request that is not open, is a draft, has moved off that head, is not based on ' +
-    'the default branch or is behind it, or has auto-merge or a merge queue armed. It also refuses one with a ' +
-    'pending, failed or unknown check that the base branch\'s known flakes do not excuse, with an unresolved ' +
-    'review thread, or with a patch other than the one at the --reviewed head. It merges with ' +
-    '--match-head-commit and confirms by re-reading the pull request. Run it when ' +
-    'the human has asked to land this pull request, and act on each stop it reports.'
+/**
+ * The reason a call to T3's pull_request_merge tool must not run, or null. The caller has already
+ * read the tool's name; `cwd` is the session's directory as the hook reported it.
+ *
+ * @param {{ cwd?: unknown }} call
+ * @returns {string | null}
+ */
+export function mergeToolDenialFor({ cwd }) {
+  return isManagedRepo(sessionDir(cwd)) ? managedMergeDenial(['it calls T3\'s `pull_request_merge` tool']) : null
 }
