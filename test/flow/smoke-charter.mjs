@@ -105,6 +105,19 @@ try {
     ok(`an antigravity session gets the whole charter in injectSteps, ${text.length} characters, under ${CAP}`)
   }
 
+  {
+    const input = JSON.stringify({ hookEventName: 'SessionStart', lastUserInput: 'x'.repeat(4 * 1024 * 1024) })
+    for (const host of ['claude', 'codex', 'antigravity']) {
+      const run = inject(['session', host], { input })
+      assert.equal(run.error, undefined, `inject-charter session ${host} exited with its stdin unread: ${run.error?.code}`)
+      assert.equal(host === 'antigravity' ? agyMessageOf(run.stdout) : run.stdout, charter, `the ${host} session payload changed with a large event on stdin`)
+    }
+    const missing = inject(['session', 'antigravity'], { input, env: { PLUGIN_ROOT: join(scratch, 'missing') } })
+    assert.equal(missing.error, undefined, `a session hook with no charter exited with its stdin unread: ${missing.error?.code}`)
+    assert.equal(inject(['subagent', 'antigravity'], { input }).error, undefined)
+    ok('a session hook reads its whole stdin before it answers, so a 4 MB first prompt on the event never breaks the host\'s pipe')
+  }
+
   // The role split. T3 sets T3CODE_THREAD_ID per spawned process, and Codex hooks never see it.
   {
     const seatHalf = seatPayload(charter)

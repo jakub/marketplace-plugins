@@ -24,6 +24,10 @@
 // On Claude, `Explore` and `fork` get no seat half: Explore only locates files, and fork already
 // copies the session's context, charter included. Codex and Antigravity skip nothing.
 //
+// Both modes read stdin to its end before they answer. The host is still writing the event there,
+// and Antigravity's SessionStart event carries the first prompt, so a hook that exits with it
+// unread breaks the host's pipe. `session` uses nothing from the event and discards it unparsed.
+//
 // Always exits 0, with diagnostics on stderr: a failed hook costs the session or the seat its
 // payload and fixes nothing. No process.exit(), which can cut stdout before the pipe drains.
 
@@ -74,6 +78,7 @@ function seatHalf(charter) {
 async function main() {
   if (!['claude', 'codex', 'antigravity'].includes(host)) return complain(`expected host "claude", "codex" or "antigravity", got ${JSON.stringify(host)}`)
   if (mode === 'session') {
+    for await (const _unread of process.stdin);
     const charter = readCharter()
     if (charter === null) return
     let text
