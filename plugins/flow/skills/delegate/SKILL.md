@@ -62,11 +62,13 @@ For a code review on a pinned `base..head` range:
    ```sh
    git worktree add --detach <repo>/.flow-worktrees/review-<slug>-<head12> <head>
    ```
-3. Pick an absolute path for the result file outside the review worktree, such as `<issue-worktree>/.flow-scratch/review-<slug>.json`, and make its directory before you dispatch. A file written inside the review worktree would move that tree's snapshot.
+3. Put the result file inside the review worktree, at `<review-worktree>/.flow-scratch/review-<slug>.json`, and make its directory before you dispatch. The Seat Contract keeps a child's writes inside its assigned worktree, and the review worktree is the reviewer's.
    ```sh
-   mkdir -p <issue-worktree>/.flow-scratch
+   mkdir -p <review-worktree>/.flow-scratch
+   grep -qxF '/.flow-scratch/' <repo>/.git/info/exclude || echo '/.flow-scratch/' >> <repo>/.git/info/exclude
    ```
-4. In the brief, pass the review worktree path, the pinned `base` and `head`, the intended case, and the result path. Tell the reviewer to write only that file, with one shell redirect (`cat > <result-file> <<'EOF'`). A delegated child never loads `reader.md`, so put the whole shape in the brief:
+   The file doesn't move the tree's snapshot, because `.flow-scratch/` is ignored and `tree-snapshot.mjs` skips ignored paths. The ignore comes from the `/.flow-scratch/` line in the canonical checkout's `.git/info/exclude`, which every worktree of the repository shares. An issue claim keeps that line there, so the second command changes something only in a repository no claim has run in.
+4. In the brief, name the review worktree as the reviewer's assigned worktree, and pass the pinned `base` and `head`, the intended case, and the result path. Say plainly that the result file is the reviewer's only write: it writes that one file, once, with one shell redirect (`cat > <result-file> <<'EOF'`), and nothing else inside the worktree or outside it. A delegated child never loads `reader.md`, so put the whole shape in the brief:
    ```json
    {
      "base": "<base-sha>",
@@ -99,4 +101,4 @@ For a code review on a pinned `base..head` range:
    - **Exit 0** (`unaccounted` and `insufficient` both empty; `binary` paths are listed apart and outside the required set): the review is complete. Triage `findings` per `babysit`.
    - **Exit 1** (`unaccounted` or `insufficient` non-empty): keep the findings it found, and never count `partial`, `unopened`, or missing paths as reviewed. Run one scoped follow-up review on those paths at the same `base` and `head`, with a result file of its own, then pass both files: `--result <first> --result <follow-up>`. A path one result reads whole completes another that left it partial, unopened, or out. Step up a rung on a second gap.
    - **Exit 2** (bad usage, missing or invalid JSON, or a result whose `base` and `head` aren't this range's full SHAs): rerun once with the error, then step up a rung.
-8. Remove the detached review worktree with `git worktree remove <review-worktree>` when you're done.
+8. When you're done, copy out any result file you still need (in an `issue` run, to the issue worktree's `.flow-scratch/`), then remove the detached review worktree with `git worktree remove <review-worktree>`. Git removes ignored files with the worktree and doesn't warn, so a result file left inside is gone.
