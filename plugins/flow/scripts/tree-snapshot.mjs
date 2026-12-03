@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// One snapshot of a worktree, as four sha256 digests. The prep and issue stages take one before
-// they let a read-only seat loose and one after the last seat reports, and any digest that moved
-// means something wrote inside the worktree while nothing in the session was supposed to.
+// One snapshot of a worktree, as four sha256 digests and the commit HEAD names. The prep and issue
+// stages take one before they let a read-only seat loose and one after the last seat reports, and
+// any field that moved means something wrote inside the worktree while nothing in the session was
+// supposed to.
 //
 // Four digests rather than one, because which one moved says what happened: the porcelain status
 // covers tracked paths and the untracked path list, the two diffs cover unstaged and staged
 // content, and the tar stream covers every untracked unignored path by name, type, mode and
-// content, with a symlink stored by its target text rather than followed.
+// content, with a symlink stored by its target text rather than followed. `head` is the commit
+// itself, because a seat that checks out another clean commit moves no digest: the tree is clean
+// before and after, and the review read a different change. It is null before the first commit.
 //
 // What it does not see is the boundary the stages state out loud: ignored paths, the inside of an
 // untracked nested repository (git reports one entry and never descends), the interior of a
@@ -63,7 +66,10 @@ if (untracked.status !== 0) {
   process.exit(1)
 }
 
+const head = git('rev-parse', '--verify', '--quiet', 'HEAD^{commit}')
+
 process.stdout.write(`${JSON.stringify({
+  head: head.status === 0 ? String(head.stdout).trim() : null,
   status: digestOf('status', 'status', '--porcelain=v2', '--untracked-files=all'),
   diff: digestOf('diff', 'diff'),
   cached: digestOf('cached', 'diff', '--cached'),
