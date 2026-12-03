@@ -1,0 +1,655 @@
+#!/usr/bin/env node
+// Smoke for the child guard: hooks/scripts/child-guard.mjs as each host runs it, one process per
+// call with the call as JSON on stdin, over lib/child-policy.mjs, lib/child-index.mjs and
+// hook-policy's mergeToolDenialFor. The calls are the live payloads in test/flow/fixtures/cp0/
+// with their tool, input and session swapped per case.
+//
+// What it holds: a delegated child on Claude and on Codex is denied every spawn, question,
+// off-allowlist MCP tool, MCP resource tool, `git push`, gh write and model CLI, and the same call
+// runs outside a child; a Codex session binds only on the marker alone on line 1 behind at most
+// one T3 banner; a parent's delegate_task names its runtimeMode, role and marker; T3's
+// pull_request_merge is denied in a managed repository and the executor's own command line never
+// is; and a call that is none of these loads no policy module.
+// Run: node test/flow/smoke-child-guard.mjs
+
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+// This suite runs inside delegated T3 children, whose environment names a child thread, and every
+// Claude hook spawned below would then read itself as a child. A case that wants the role sets it.
+delete process.env.T3CODE_THREAD_ID
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = join(HERE, '..', '..', 'plugins', 'flow')
+const GUARD = join(ROOT, 'hooks', 'scripts', 'child-guard.mjs')
+const EXECUTOR = join(ROOT, 'scripts', 'land-merge.mjs')
+const SHA = '0123456789abcdef0123456789abcdef01234567'
+const HOSTS = ['claude', 'codex']
+
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'flow-smoke-child-')))
+const state = join(tmp, 'state')
+mkdirSync(join(tmp, 'home'))
+const env = {
+  ...process.env, HOME: join(tmp, 'home'), XDG_STATE_HOME: join(tmp, 'xdg'), FLOW_STATE_DIR: state,
+  GIT_CONFIG_GLOBAL: join(tmp, 'none'), GIT_CONFIG_SYSTEM: join(tmp, 'none'),
+  GIT_AUTHOR_NAME: 'flow smoke', GIT_AUTHOR_EMAIL: 'smoke@example.invalid',
+  GIT_COMMITTER_NAME: 'flow smoke', GIT_COMMITTER_EMAIL: 'smoke@example.invalid',
+}
+
+let checks = 0
+const ok = (line) => { checks += 1; console.log(`  ok: ${line}`) }
+const section = (line) => console.log(`\n${line}`)
+
+// ------------------------------------------------------------------------------- the harness
+
+// The guard must exit 0 on every path. An answer is one JSON document on stdout, and an allow
+// prints nothing. `drop` names variables the child must not inherit.
+function guard(mode, host, input, { env: extra = {}, drop = [], nodeArgs = [], cwd } = {}) {
+  const childEnv = { ...env, ...extra }
+  for (const name of drop) delete childEnv[name]
+  const run = spawnSync(process.execPath, [...nodeArgs, GUARD, mode, host], {
+    input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8', env: childEnv, cwd,
+  })
+  assert.equal(run.status, 0, `child-guard ${mode} ${host} exited ${run.status}: ${run.stderr}`)
+  return { stdout: run.stdout, stderr: run.stderr, answer: run.stdout ? JSON.parse(run.stdout) : null }
+}
+const silent = (run, what) => assert.equal(run.stdout, '', `${what}: expected no answer, got ${run.stdout}`)
+// Codex fails open on a hookSpecificOutput with a key it does not know, so the keys are exact.
+function denied(run, pattern, what) {
+  assert.deepEqual(Object.keys(run.answer ?? {}), ['hookSpecificOutput'], `${what}: expected a deny, got ${run.stdout || 'no answer'}`)
+  const out = run.answer.hookSpecificOutput
+  assert.deepEqual(Object.keys(out), ['hookEventName', 'permissionDecision', 'permissionDecisionReason'], what)
+  assert.equal(out.hookEventName, 'PreToolUse', what)
+  assert.equal(out.permissionDecision, 'deny', what)
+  assert.match(out.permissionDecisionReason, pattern, what)
+  return out.permissionDecisionReason
+}
+function context(run, what) {
+  assert.deepEqual(Object.keys(run.answer ?? {}), ['hookSpecificOutput'], `${what}: expected context, got ${run.stdout || 'no answer'}`)
+  const out = run.answer.hookSpecificOutput
+  assert.deepEqual(Object.keys(out), ['hookEventName', 'additionalContext'], what)
+  assert.equal(out.hookEventName, 'UserPromptSubmit', what)
+  return out.additionalContext
+}
+function blocked(run, pattern, what) {
+  assert.deepEqual(run.answer, { decision: 'block', reason: run.answer?.reason }, `${what}: expected a prompt block, got ${run.stdout || 'no answer'}`)
+  assert.match(run.answer.reason, pattern, what)
+}
+
+const fixture = (name) => JSON.parse(readFileSync(join(HERE, 'fixtures', 'cp0', name), 'utf8'))
+const names = fixture('pretooluse-tool-names.json')
+const PROMPTS = Object.fromEntries(['ui', 'launched', 'delegated'].map((parent) => [parent, fixture(`codex-prompt-${parent}.json`).payload]))
+const CHILD_THREAD = names.calls.claude[0].T3CODE_THREAD_ID
+assert.ok(CHILD_THREAD.startsWith('thread:delegated-task:'), 'the Claude fixture no longer carries a delegated thread id')
+const CHILD_CONTEXT = 'The orchestrator half of the flow charter does not apply in this session: you are a delegated child, and the Seat Contract governs.'
+const MARKER = '<flow-child>'
+const BANNER = PROMPTS.ui.prompt.slice(0, PROMPTS.ui.prompt.indexOf('\n\n') + 2)
+const TASK = `${MARKER}\nSummarise the README.`
+
+const fixtureCall = (host, toolName) => {
+  const found = names.calls[host].find(({ payload }) => payload.tool_name === toolName)
+  assert.ok(found, `the cp0 fixture holds no ${host} ${toolName} call`)
+  return found.payload
+}
+const preCall = (host, session, toolName, toolInput, fields = {}) => {
+  const { tool_name: _name, tool_input: _input, mcp_server: _server, ...base } = names.calls[host][0].payload
+  return { ...base, session_id: session, tool_name: toolName, tool_input: toolInput, ...fields }
+}
+const promptCall = (session, prompt, payload = PROMPTS.ui) => ({ ...payload, session_id: session, prompt })
+const indexFile = (session, root = state) => join(root, 'codex-children', session)
+
+function bindCodex(payload = PROMPTS.delegated, session = randomUUID()) {
+  assert.equal(context(guard('prompt', 'codex', { ...payload, session_id: session }), 'a marked Codex prompt'), CHILD_CONTEXT)
+  return session
+}
+// One delegated child and one ordinary session per host, as functions that make a PreToolUse call.
+// Claude's role is its environment; Codex's is the session its prompt hook bound.
+function roles(host) {
+  const session = host === 'claude' ? randomUUID() : bindCodex()
+  const other = randomUUID()
+  const childEnv = host === 'claude' ? { T3CODE_THREAD_ID: CHILD_THREAD } : {}
+  return {
+    child: (toolName, toolInput, fields) => guard('pre', host, preCall(host, session, toolName, toolInput, fields), { env: childEnv }),
+    outside: (toolName, toolInput, fields) => guard('pre', host, preCall(host, other, toolName, toolInput, fields)),
+  }
+}
+
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { env, stdio: 'ignore' })
+function repo(name, { marker = false, untracked = false, dropMarker = false } = {}) {
+  const dir = join(tmp, name)
+  mkdirSync(join(dir, 'src'), { recursive: true })
+  git(dir, 'init', '-q', '-b', 'main')
+  if (marker || untracked) {
+    mkdirSync(join(dir, '.flow'))
+    writeFileSync(join(dir, '.flow', 'managed'), 'flow manages merges here\n')
+  }
+  if (marker) git(dir, 'add', '.flow/managed')
+  writeFileSync(join(dir, 'file.txt'), 'hello\n')
+  git(dir, 'add', 'file.txt')
+  git(dir, 'commit', '-q', '-m', 'first')
+  if (dropMarker) rmSync(join(dir, '.flow', 'managed'))
+  return dir
+}
+
+// ------------------------------------------------------------------------- the names per host
+
+const T3 = { claude: 'mcp__t3-code__', codex: 'mcp__t3_code__' }
+const T3_READS = ['read_issue', 'list_issues', 'pull_request_read', 'pull_request_list', 'read_pull_request_guide', 'ci_logs']
+const ALLOWED_MCP = {
+  claude: ['mcp__claude_ai_Context7__resolve-library-id', 'mcp__claude_ai_Context7__query-docs', ...T3_READS.map((tool) => `${T3.claude}${tool}`)],
+  codex: T3_READS.map((tool) => `${T3.codex}${tool}`),
+}
+const SPAWNS = {
+  claude: ['Agent', 'Task', 'Workflow'],
+  codex: ['spawn_agent', 'collaborationspawn_agent', 'collaborationsend_input', 'multi_agent.spawn_agent'],
+}
+const QUESTIONS = { claude: ['AskUserQuestion'], codex: ['request_user_input', 'request_user_input_async'] }
+const RESOURCES = {
+  claude: ['ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool'],
+  codex: ['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'],
+}
+const offAllowlist = (host) => [
+  ...['t3_thread_send', 't3_thread_launch', 'preview_open', 'device_open', 'send_to_user', 'request_secret', 'pull_request_create', 'comment_on_issue', 'task_status', 'read_issue_2']
+    .map((tool) => `${T3[host]}${tool}`),
+  'mcp__claude_ai_Fastmail__send_email', 'mcp__x__read_mcp_resource', 'mcp__',
+  // The other host's spelling of an allowlisted read is not this host's tool, and Codex's
+  // allowlist holds T3's reads alone.
+  `${T3[host === 'claude' ? 'codex' : 'claude']}read_issue`,
+  ...(host === 'codex' ? ['mcp__claude_ai_Context7__query-docs'] : []),
+]
+
+const PUSH = /^flow child \(no git push\)/
+const GH = /^flow child \(gh reads only\)/
+const MODEL = /^flow child \(no model through the shell\)/
+// T3's own instruction to an agent without its MCP tools (T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS, T3 0.1.13).
+const ACP_FALLBACK = 'ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" ${T3_ACP_MCP_ENTRYPOINT:+"$T3_ACP_MCP_ENTRYPOINT"} acp-mcp-call orchestrator_capabilities \'{}\''
+const SHELL_DENIED = [
+  ['git push', PUSH], ['git push origin HEAD', PUSH], ['gh pr create --title t --body b', GH], ['gh api -X POST repos/o/r/issues', GH],
+  ['claude -p "hi"', MODEL], ['codex exec "fix it"', MODEL], ['agy -p "hi"', MODEL], ['antigravity acp', MODEL],
+  ['acp-mcp-call delegate_task \'{"task":"x"}\'', MODEL], [ACP_FALLBACK, MODEL],
+  ['ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" acp-mcp-call delegate_task \'{"task":"x"}\'', MODEL],
+]
+const SHELL_ALLOWED = [
+  'ls -la', 'node --version', 'git status', 'git commit -m "wip" -- a.txt', 'gh pr view 3', 'gh pr list --search "create"', 'gh api repos/o/r/pulls', 'gh auth status',
+  'echo "git push"', 'echo \'codex exec\'', 'printf "%s" "gh pr create"', 'git commit -m "note: never git push from a child" -- a.txt',
+  'cat <<\'E\'\ngit push\ngh pr create\nacp-mcp-call delegate_task\nE', 'grep -rn "acp-mcp-call" docs',
+]
+// The forms this guardrail does not catch, asserted allowed so that the gap stays explicit and a
+// change to it is deliberate: a quoted, escaped, ANSI-C, globbed or brace-built command word,
+// source from stdin, a command substitution, a Bash write anywhere, and a wrapper off the list.
+const ACCEPTED_GAPS = [
+  "'git' push origin HEAD", 'g\\it push', "$'\\x67\\x69\\x74' push", '/usr/bin/g[i]t push', '{g..g}it push',
+  "source /dev/stdin <<< 'git push'", 'echo "$(git push)"', 'printf x > /outside/file', 'setsid git push',
+]
+
+try {
+  const managed = repo('managed', { marker: true })
+  const plain = repo('plain')
+
+  // ----------------------------------------------------------------------------- child rules
+
+  section('a delegated child is held, and the same call runs outside one')
+  for (const host of HOSTS) {
+    const role = roles(host)
+    const held = (toolName, toolInput, pattern, fields) => {
+      const reason = denied(role.child(toolName, toolInput, fields), pattern, `${host} child ${toolName} ${JSON.stringify(toolInput).slice(0, 80)}`)
+      silent(role.outside(toolName, toolInput, fields), `${host} outside ${toolName} ${JSON.stringify(toolInput).slice(0, 80)}`)
+      return reason
+    }
+
+    for (const name of SPAWNS[host]) assert.ok(held(name, { prompt: 'x' }, /^flow child \(no spawns\)/).includes(JSON.stringify(name)))
+    const spawn = fixtureCall(host, host === 'claude' ? 'Agent' : 'collaborationspawn_agent')
+    held(spawn.tool_name, spawn.tool_input, /^flow child \(no spawns\)/)
+    ok(`${host}: ${SPAWNS[host].join(', ')} are denied in a child, the live payload included, and run outside one`)
+
+    for (const name of QUESTIONS[host]) held(name, { questions: [] }, /^flow child \(no human questions\)/)
+    const question = fixtureCall(host, QUESTIONS[host][0])
+    held(question.tool_name, question.tool_input, /^flow child \(no human questions\)/)
+    ok(`${host}: ${QUESTIONS[host].join(', ')} are denied in a child and run outside one`)
+
+    for (const name of offAllowlist(host)) held(name, {}, /^flow child \(MCP allowlist\)/)
+    // Outside a child these two meet the parent and merge rules, so the same call is one those allow.
+    held(`${T3[host]}delegate_task`, { task: TASK, runtimeMode: 'auto' }, /^flow child \(MCP allowlist\)/)
+    held(`${T3[host]}pull_request_merge`, fixtureCall(host, `${T3[host]}pull_request_merge`).tool_input, /^flow child \(MCP allowlist\)/, { cwd: plain })
+    denied(role.child(`${T3[host]}pull_request_merge`, {}, { cwd: managed }), /^flow child \(MCP allowlist\)/, `${host} child merge in a managed repo`)
+    ok(`${host}: ${offAllowlist(host).length + 2} MCP tools off the allowlist, delegate_task and pull_request_merge among them, are denied in a child and run outside one`)
+
+    for (const name of RESOURCES[host]) assert.ok(held(name, {}, /^flow child \(MCP resources\)/).includes(name))
+    ok(`${host}: ${RESOURCES[host].join(', ')} are denied in a child and run outside one`)
+
+    for (const [command, pattern] of SHELL_DENIED) held('Bash', { command }, pattern)
+    ok(`${host}: git push, a gh write and claude, codex, agy, antigravity and acp-mcp-call, T3's ELECTRON_RUN_AS_NODE fallback included, are denied in a child and run outside one`)
+
+    for (const name of ALLOWED_MCP[host]) silent(role.child(name, { query: 'x' }), `${host} child ${name}`)
+    for (const command of SHELL_ALLOWED) silent(role.child('Bash', { command }), `${host} child ${command}`)
+    const edit = host === 'claude' ? ['Edit', { file_path: '/repo/a', old_string: 'a', new_string: 'b' }] : ['apply_patch', { command: '*** Begin Patch\n*** Add File: a\n+x\n*** End Patch' }]
+    for (const [name, input] of [['Read', { file_path: '/repo/README.md' }], ['Grep', { pattern: 'x' }], ['ToolSearch', { query: 'x' }], ['Skill', { skill: 'unslop:unslop' }], edit]) {
+      silent(role.child(name, input), `${host} child ${name}`)
+    }
+    ok(`${host}: a child runs its ${ALLOWED_MCP[host].length} allowlisted MCP reads, gh reads, ordinary git, quoted prose about a denied command, and its file tools`)
+
+    for (const command of ACCEPTED_GAPS) silent(role.child('Bash', { command }), `${host} child accepted gap ${command}`)
+    ok(`${host}: the accepted gaps stay allowed in a child`)
+
+    denied(role.child('Bash', { command: 7 }), /^flow child \(shell\)/, `${host} child Bash with a command that is no string`)
+    denied(role.child('Bash', 'ls'), /^flow child \(shell\)/, `${host} child Bash with an input that is no object`)
+    denied(role.child(7, {}), /could not be read/, `${host} child with a tool name that is no string`)
+    denied(role.child(undefined, {}), /could not be read/, `${host} child with no tool name`)
+    silent(role.outside('Bash', { command: 7 }), `${host} outside Bash with a command that is no string`)
+    ok(`${host}: a child's call that cannot be read is denied, and the same call outside a child gets no answer`)
+  }
+
+  section('the Claude role is the thread id T3 set')
+  {
+    const session = randomUUID()
+    const spawn = preCall('claude', session, 'Agent', { prompt: 'x' })
+    denied(guard('pre', 'claude', spawn, { env: { T3CODE_THREAD_ID: CHILD_THREAD } }), /\(no spawns\)/, 'a delegated thread')
+    for (const thread of ['mcp:launch:0123456789abcdef', 'mcp:00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000002', '', ` ${CHILD_THREAD}`, 'x-thread:delegated-task:y']) {
+      silent(guard('pre', 'claude', spawn, { env: { T3CODE_THREAD_ID: thread } }), `thread ${JSON.stringify(thread)}`)
+    }
+    silent(guard('pre', 'claude', spawn), 'no thread id')
+    ok('a thread:delegated-task: id makes a child; a launched thread, a UI thread, an empty value, a value that only contains the prefix and no value do not')
+  }
+
+  // -------------------------------------------------------------------------- the Codex bind
+
+  section('a Codex session binds on the marker alone on line 1, behind at most one T3 banner')
+  for (const [parent, payload] of Object.entries(PROMPTS)) {
+    assert.ok(payload.prompt.startsWith('[T3 Code: the agent in T3 thread "') && payload.prompt.includes(`\n\n${MARKER}\n`), `the ${parent} fixture lost its shape`)
+    const session = payload.session_id
+    const spawn = preCall('codex', session, 'collaborationspawn_agent', { message: 'gAAAA' })
+    silent(guard('pre', 'codex', spawn), `${parent}: a spawn before the bind`)
+    bindCodex(payload, session)
+    const entry = statSync(indexFile(session))
+    assert.ok(entry.isFile() && entry.size === 0, `${parent}: the index entry is not an empty file`)
+    assert.equal(entry.mode & 0o777, 0o600, `${parent}: the index file is not 0600`)
+    assert.equal(statSync(dirname(indexFile(session))).mode & 0o777, 0o700, `${parent}: the index directory is not 0700`)
+    denied(guard('pre', 'codex', spawn), /\(no spawns\)/, `${parent}: a spawn after the bind`)
+    denied(guard('pre', 'codex', preCall('codex', session, 'Bash', { command: 'git push' })), PUSH, `${parent}: git push after the bind`)
+    silent(guard('pre', 'codex', preCall('codex', randomUUID(), 'collaborationspawn_agent', { message: 'gAAAA' })), `${parent}: another session`)
+    ok(`a ${parent} parent's captured prompt binds its session with the demotion line, writes one empty 0600 index file, and the session's child calls are then denied`)
+  }
+  {
+    const session = bindCodex(promptCall(randomUUID(), TASK))
+    denied(guard('pre', 'codex', preCall('codex', session, 'request_user_input', { questions: [] })), /\(no human questions\)/, 'no banner')
+    const bare = bindCodex(promptCall(randomUUID(), MARKER))
+    assert.ok(existsSync(indexFile(bare)))
+    const before = readdirSync(dirname(indexFile(session))).length
+    bindCodex(promptCall(session, TASK), session)
+    assert.equal(readdirSync(dirname(indexFile(session))).length, before, 'a second marked prompt wrote a second file')
+    ok('a marked task with no banner binds, a prompt that is the marker alone binds, and a second marked prompt in a bound session answers the same and writes nothing new')
+  }
+  {
+    const unmarked = {
+      'the marker on line 2': `${BANNER}Do this first.\n${MARKER}\nthen that`,
+      'the marker on line 3 of an unbannered task': `Do this.\n\n${MARKER}`,
+      'a quoted marker': `${BANNER}"${MARKER}"\nwork`,
+      'a marker in a blockquote': `${BANNER}> ${MARKER}\nwork`,
+      'a marker in backticks': `${BANNER}\`${MARKER}\`\nwork`,
+      'a marker with trailing text': `${BANNER}${MARKER} and then work\nmore`,
+      'a marker with a trailing space': `${BANNER}${MARKER} \nwork`,
+      'a marker with a carriage return': `${BANNER}${MARKER}\r\nwork`,
+      'an indented marker': `${BANNER} ${MARKER}\nwork`,
+      'a marker behind two banners': `${BANNER}${BANNER}${TASK}`,
+      'a marker behind a banner and one newline': `${BANNER.slice(0, -1)}${TASK}`,
+      'a marker behind a role line, as T3 writes one for a role other than general': `${BANNER}Act as the review sub-agent for this task.\n\n${TASK}`,
+      'a marker in prose': 'Explain what <flow-child> means in flow.',
+      'a wake that quotes a child\'s task': `${BANNER}Task finished. Its prompt was:\n\n${TASK}`,
+      'an upper-case marker': `${BANNER}<FLOW-CHILD>\nwork`,
+      'no marker': `${BANNER}Summarise the README.`,
+    }
+    for (const [what, prompt] of Object.entries(unmarked)) {
+      const session = randomUUID()
+      silent(guard('prompt', 'codex', promptCall(session, prompt)), what)
+      assert.equal(existsSync(indexFile(session)), false, `${what}: an index file was written`)
+      silent(guard('pre', 'codex', preCall('codex', session, 'collaborationspawn_agent', { message: 'gAAAA' })), `${what}: a spawn afterwards`)
+    }
+    ok(`${Object.keys(unmarked).length} prompts whose marker is not alone on line 1 behind at most one banner bind nothing, get no answer, and leave the session's calls alone`)
+  }
+  {
+    const fresh = join(tmp, 'unbindable-state')
+    const refused = /^flow child: this prompt carries the <flow-child> marker, but the session could not be recorded/
+    for (const session of ['../escape', 'a/b', '.', '..', '', 'x'.repeat(129), 'sp ace', 7, null, undefined]) {
+      const body = { ...PROMPTS.ui, session_id: session }
+      if (session === undefined) delete body.session_id
+      blocked(guard('prompt', 'codex', body, { env: { FLOW_STATE_DIR: fresh } }), refused, `session id ${JSON.stringify(session)}`)
+    }
+    assert.equal(existsSync(fresh), false, 'a refused bind wrote state')
+    assert.equal(existsSync(join(tmp, 'escape')), false, 'a session id walked out of the index')
+    const file = join(tmp, 'a-file')
+    writeFileSync(file, '')
+    blocked(guard('prompt', 'codex', promptCall(randomUUID(), PROMPTS.ui.prompt), { env: { FLOW_STATE_DIR: file } }), refused, 'a state directory that is a file')
+    ok('a marked prompt whose session id cannot name a file, or whose index cannot be written, is refused with a prompt block and writes nothing')
+  }
+  {
+    const root = join(tmp, 'prune-state')
+    const pruneEnv = { FLOW_STATE_DIR: root }
+    const first = randomUUID()
+    context(guard('prompt', 'codex', promptCall(first, TASK), { env: pruneEnv }), 'the first bind')
+    const old = randomUUID()
+    const recent = randomUUID()
+    const age = (path, days) => { const at = new Date(Date.now() - days * 86_400_000); utimesSync(path, at, at) }
+    for (const [session, days] of [[old, 15], [recent, 13], [first, 20]]) {
+      writeFileSync(indexFile(session, root), '')
+      age(indexFile(session, root), days)
+    }
+    mkdirSync(indexFile('a-directory', root))
+    age(indexFile('a-directory', root), 30)
+    silent(guard('pre', 'codex', preCall('codex', randomUUID(), 'Bash', { command: 'ls' }), { env: pruneEnv }), 'an ordinary call')
+    denied(guard('pre', 'codex', preCall('codex', old, 'spawn_agent', {}), { env: pruneEnv }), /\(no spawns\)/, 'a call in the old session')
+    assert.ok(existsSync(indexFile(old, root)), 'a PreToolUse call pruned the index')
+    context(guard('prompt', 'codex', promptCall(first, TASK), { env: pruneEnv }), 'a marked prompt in the 20-day-old session')
+    assert.equal(existsSync(indexFile(old, root)), false, 'a bind left a 15-day-old index file')
+    assert.ok(existsSync(indexFile(recent, root)), 'a bind pruned a 13-day-old index file')
+    assert.ok(existsSync(indexFile(first, root)), 'a bind pruned the session it was binding')
+    assert.ok(existsSync(indexFile('a-directory', root)), 'a bind removed something that is not an index file')
+    ok('a bind prunes index files older than 14 days, keeps newer ones and the session it binds, and no PreToolUse call prunes')
+  }
+  {
+    const xdg = randomUUID()
+    context(guard('prompt', 'codex', promptCall(xdg, TASK), { drop: ['FLOW_STATE_DIR'] }), 'a bind under XDG_STATE_HOME')
+    assert.ok(existsSync(join(tmp, 'xdg', 'flow', 'codex-children', xdg)), 'the index is not under $XDG_STATE_HOME/flow/codex-children')
+    denied(guard('pre', 'codex', preCall('codex', xdg, 'spawn_agent', {}), { drop: ['FLOW_STATE_DIR'] }), /\(no spawns\)/, 'a call read under XDG_STATE_HOME')
+    const home = randomUUID()
+    context(guard('prompt', 'codex', promptCall(home, TASK), { drop: ['FLOW_STATE_DIR', 'XDG_STATE_HOME'] }), 'a bind under HOME')
+    assert.ok(existsSync(join(tmp, 'home', '.local', 'state', 'flow', 'codex-children', home)), 'the index is not under ~/.local/state/flow/codex-children')
+    ok('the index lives under FLOW_STATE_DIR, else $XDG_STATE_HOME/flow, else ~/.local/state/flow, in codex-children/<session_id>')
+  }
+  {
+    const run = guard('prompt', 'claude', promptCall(randomUUID(), TASK), { env: { FLOW_STATE_DIR: join(tmp, 'claude-prompt-state') } })
+    silent(run, 'prompt claude')
+    assert.match(run.stderr, /expected "pre <claude\|codex>" or "prompt codex"/)
+    assert.equal(existsSync(join(tmp, 'claude-prompt-state')), false, 'prompt claude wrote state')
+    ok('prompt is Codex\'s alone: `prompt claude` answers nothing, writes nothing and says so on stderr')
+  }
+
+  // ---------------------------------------------------------------------------- parent rules
+
+  section('a parent\'s delegate_task names its runtimeMode, its role and the marker')
+  for (const host of HOSTS) {
+    const tool = `${T3[host]}delegate_task`
+    assert.equal(fixtureCall('claude', 'mcp__t3-code__delegate_task').tool_name, 'mcp__t3-code__delegate_task')
+    const send = (input) => guard('pre', host, preCall(host, randomUUID(), tool, input))
+    const target = (providerInstanceId) => ({ providerInstanceId, model: 'm' })
+
+    const mode = /^flow delegate_task \(runtimeMode\): .*Pass runtimeMode "auto", or "full-access" when target\.providerInstanceId is "antigravity"\.$/
+    for (const input of [{ task: TASK }, { task: TASK, runtimeMode: null }, { task: TASK, runtimeMode: 'inherit' }, { task: TASK, runtimeMode: 'inherit', target: target('antigravity') }, { task: 'no marker' }]) {
+      denied(send(input), mode, `${host} ${JSON.stringify(input)}`)
+    }
+    denied(send({ task: TASK, runtimeMode: 7 }), /^flow delegate_task \(runtimeMode\): runtimeMode is not a string/, `${host} a runtimeMode that is no string`)
+
+    const full = /^flow delegate_task \(full access\): .*Pass runtimeMode "auto" for this target/
+    for (const to of [target('codex'), target('claudeAgent'), target('glm'), target('Antigravity'), target(7), { model: 'm' }, 'antigravity', undefined]) {
+      denied(send({ task: TASK, runtimeMode: 'full-access', ...(to === undefined ? {} : { target: to }) }), full, `${host} full-access to ${JSON.stringify(to)}`)
+    }
+
+    const role = /^flow delegate_task \(role\): .*Pass role "general" or leave role out/
+    for (const name of ['implementation', 'research', 'review', 'design', 'test', null]) {
+      denied(send({ task: TASK, runtimeMode: 'auto', role: name }), role, `${host} role ${name}`)
+    }
+
+    const marker = /^flow delegate_task \(child marker\): .*Put <flow-child> on line 1 and start the task on line 2\.$/
+    for (const task of ['Summarise the README.', `${MARKER} Summarise the README.`, ` ${MARKER}\nwork`, `work\n${MARKER}`, `"${MARKER}"\nwork`, `${MARKER}\r\nwork`, '', 7, null, undefined]) {
+      denied(send({ runtimeMode: 'auto', ...(task === undefined ? {} : { task }) }), marker, `${host} task ${JSON.stringify(task)}`)
+    }
+    denied(send({ ...fixtureCall('claude', 'mcp__t3-code__delegate_task').tool_input }), marker, `${host} the live payload, whose task has no marker`)
+    for (const input of ['text', null, [], 7]) denied(send(input), /^flow delegate_task: the call could not be read/, `${host} input ${JSON.stringify(input)}`)
+
+    for (const input of [
+      { task: TASK, runtimeMode: 'auto' },
+      { task: TASK, runtimeMode: 'auto', target: target('codex'), role: 'general', mode: 'async' },
+      { task: TASK, runtimeMode: 'auto', target: target('claudeAgent') },
+      { task: TASK, runtimeMode: 'auto', target: target('antigravity') },
+      { task: TASK, runtimeMode: 'full-access', target: target('antigravity') },
+      { task: TASK, runtimeMode: 'full-access', target: { ...target('antigravity'), options: { thought_level: 'high' } }, role: 'general' },
+      { task: TASK, runtimeMode: 'approval-required' },
+      { task: TASK, runtimeMode: 'auto-accept-edits', target: target('codex') },
+      { task: MARKER, runtimeMode: 'auto' },
+    ]) silent(send(input), `${host} ${JSON.stringify(input)}`)
+    ok(`${host}: delegate_task is denied without runtimeMode, with inherit, with full-access to any target but antigravity, with a role other than general, and without the marker alone on line 1, each reason saying what to pass; auto, a narrower mode and antigravity full-access with the marker run`)
+  }
+
+  // ------------------------------------------------------------------------------ merge rule
+
+  section('T3\'s pull_request_merge is denied in a managed repository, and the executor never is')
+  {
+    const dropped = repo('dropped', { marker: true, dropMarker: true })
+    const untracked = repo('untracked', { untracked: true })
+    for (const host of HOSTS) {
+      const tool = `${T3[host]}pull_request_merge`
+      const input = fixtureCall(host, tool).tool_input
+      const merge = (fields, options) => guard('pre', host, preCall(host, randomUUID(), tool, input, fields), options)
+      const reason = denied(merge({ cwd: managed }), /^flow: this looks like a pull request merge \(it calls T3's `pull_request_merge` tool\)/, `${host} merge in a managed repo`)
+      assert.ok(reason.includes(`node "${EXECUTOR}" <pr-number> <expected-head-sha>`), `${host}: the denial does not name the executor by path`)
+      assert.ok(EXECUTOR.endsWith('scripts/land-merge.mjs') && reason.includes('.flow/managed'), `${host}: the denial does not say the repository opted in`)
+      denied(merge({ cwd: join(managed, 'src') }), /land-merge\.mjs/, `${host} merge in a subdirectory`)
+      denied(merge({ cwd: dropped }), /land-merge\.mjs/, `${host} merge where the committed marker was deleted from the worktree`)
+      denied(merge({ cwd: join(tmp, 'nowhere') }), /land-merge\.mjs/, `${host} merge in a directory git cannot read`)
+      const noCwd = preCall(host, randomUUID(), tool, input)
+      delete noCwd.cwd
+      denied(guard('pre', host, noCwd, { cwd: managed }), /land-merge\.mjs/, `${host} merge with no cwd in the call, from a managed directory`)
+      silent(guard('pre', host, noCwd, { cwd: plain }), `${host} merge with no cwd in the call, from a plain directory`)
+      silent(merge({ cwd: plain }), `${host} merge in a plain repo`)
+      silent(merge({ cwd: untracked }), `${host} merge where the marker was never committed`)
+      ok(`${host}: pull_request_merge is denied where .flow/managed is committed, with a reason naming scripts/land-merge.mjs, and runs in a plain repository`)
+
+      const role = roles(host)
+      for (const command of [
+        `node ${EXECUTOR} 12 ${SHA}`,
+        `node "${EXECUTOR}" 12 ${SHA}`,
+        `node /home/x/.claude/plugins/cache/jakub/flow/0.45.0/scripts/land-merge.mjs 12 ${SHA}`,
+        `node plugins/flow/scripts/land-merge.mjs 12 ${SHA}`,
+        `node /srv/mcp__t3-code__pull_request_merge/scripts/land-merge.mjs 12 ${SHA}`,
+        `node ${EXECUTOR} 12 ${SHA} --accept-flake 'ci/circleci: build:flaky_test'`,
+        `node ${EXECUTOR} 12 ${SHA} --accept-flake e2e:test_login --accept-flake=unit:test_merge`,
+        `node ${EXECUTOR} 12 ${SHA} --reviewed ${'a'.repeat(40)} --accept-flake e2e:test_login`,
+        `bash -lc 'node ${EXECUTOR} 12 ${SHA}'`,
+        `echo ${tool}`,
+      ]) {
+        silent(role.outside('Bash', { command }, { cwd: managed }), `${host} outside: ${command}`)
+        silent(role.child('Bash', { command }, { cwd: managed }), `${host} child: ${command}`)
+      }
+      ok(`${host}: the executor's own command line, in every form the land stage writes it, gets no answer in a managed repository`)
+    }
+  }
+
+  // ------------------------------------------------------------------------------- fast path
+
+  section('a call that is no child\'s and neither of T3\'s two tools loads no policy')
+  {
+    // One preload counts existsSync calls, logs every module the process resolves, and writes
+    // process.moduleLoadList at exit, which also shows a builtin reached by getBuiltinModule.
+    const tracer = join(tmp, 'trace.mjs')
+    writeFileSync(tracer, `import fs from 'node:fs'
+import { registerHooks, syncBuiltinESMExports } from 'node:module'
+const seen = { existsSync: 0, resolved: [] }
+const real = fs.existsSync
+fs.existsSync = (...args) => { seen.existsSync += 1; return real(...args) }
+syncBuiltinESMExports()
+registerHooks({ resolve(specifier, context, next) { const found = next(specifier, context); seen.resolved.push(found.url); return found } })
+process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.stringify({ ...seen, builtins: process.moduleLoadList })) })
+`)
+    const nodeArgs = ['--import', pathToFileURL(tracer).href]
+    const readTrace = (out, what) => {
+      assert.ok(existsSync(out), `${what}: the trace was never written`)
+      const trace = JSON.parse(readFileSync(out, 'utf8'))
+      assert.ok(Array.isArray(trace.builtins) && trace.builtins.length > 0 && trace.builtins.every((entry) => typeof entry === 'string'), `${what}: the builtin trace is empty`)
+      assert.ok(Array.isArray(trace.resolved) && trace.resolved.length > 0, `${what}: the resolve trace is empty`)
+      return trace
+    }
+    const traced = (mode, host, input, options = {}) => {
+      const out = join(tmp, `trace-${randomUUID()}.json`)
+      const run = guard(mode, host, input, { ...options, env: { ...options.env, GUARD_TRACE: out }, nodeArgs })
+      return { run, ...readTrace(out, `${mode} ${host}`) }
+    }
+    const policies = (trace) => trace.resolved.filter((url) => /-policy\.mjs$/.test(url)).map((url) => url.slice(url.lastIndexOf('/') + 1))
+    const heavy = (trace) => [...trace.builtins.filter((entry) => /child_process|crypto/i.test(entry)), ...trace.resolved.filter((url) => /^node:(?:child_process|crypto)$/.test(url))]
+
+    // The positive controls: the tracer sees node:crypto when a process loads it, and each of the
+    // three gated paths loads its policy and node:child_process, so the absences below mean something.
+    const control = join(tmp, 'control.mjs')
+    writeFileSync(control, 'import \'node:crypto\'\n')
+    const controlOut = join(tmp, 'trace-control.json')
+    assert.equal(spawnSync(process.execPath, [...nodeArgs, control], { env: { ...env, GUARD_TRACE: controlOut } }).status, 0)
+    assert.ok(readTrace(controlOut, 'control').builtins.includes('NativeModule crypto'), 'the tracer never showed NativeModule crypto')
+    for (const host of HOSTS) {
+      const gate = traced('pre', host, preCall(host, randomUUID(), `${T3[host]}delegate_task`, { task: TASK, runtimeMode: 'auto' }))
+      silent(gate.run, `${host} traced delegate_task`)
+      assert.ok(policies(gate).includes('child-policy.mjs'), `${host}: the delegate_task rule never loaded child-policy.mjs, so the trace proves nothing`)
+      assert.ok(gate.builtins.includes('NativeModule child_process'), `${host}: the gated path never showed NativeModule child_process`)
+      const merge = traced('pre', host, preCall(host, randomUUID(), `${T3[host]}pull_request_merge`, {}, { cwd: plain }))
+      silent(merge.run, `${host} traced merge`)
+      assert.ok(policies(merge).includes('hook-policy.mjs'), `${host}: the merge rule never loaded hook-policy.mjs`)
+      const session = host === 'claude' ? randomUUID() : bindCodex()
+      const child = traced('pre', host, preCall(host, session, 'Read', { file_path: '/repo/a' }), { env: host === 'claude' ? { T3CODE_THREAD_ID: CHILD_THREAD } : {} })
+      silent(child.run, `${host} traced child Read`)
+      assert.ok(policies(child).includes('child-policy.mjs'), `${host}: a child's call never loaded child-policy.mjs`)
+    }
+    ok('the controls hold: the tracer sees node:crypto, and a delegate_task call, a merge call and a child\'s call each load their policy and node:child_process')
+
+    const fresh = join(tmp, 'fastpath-state')
+    for (const host of HOSTS) {
+      const session = randomUUID()
+      const edit = host === 'claude' ? ['Edit', { file_path: '/repo/a', old_string: 'a', new_string: 'b' }] : ['apply_patch', { command: '*** Begin Patch\n*** Add File: a\n+x\n*** End Patch' }]
+      const calls = [
+        ['Bash', { command: 'git status' }], ['Bash', { command: 'git push' }], ['Read', { file_path: '/repo/README.md' }], edit,
+        [SPAWNS[host][0], { prompt: 'x' }], [QUESTIONS[host][0], { questions: [] }], [RESOURCES[host][0], {}],
+        [`${T3[host]}read_issue`, { number: 1 }], [`${T3[host]}t3_thread_send`, {}], [`${T3[host]}delegate_task_2`, {}], ['mcp__claude_ai_Context7__query-docs', {}],
+      ]
+      for (const [toolName, toolInput] of calls) {
+        const trace = traced('pre', host, preCall(host, session, toolName, toolInput), { env: { FLOW_STATE_DIR: fresh } })
+        silent(trace.run, `${host} ${toolName}`)
+        assert.deepEqual(policies(trace), [], `${host} ${toolName}: an ordinary call loaded a policy module`)
+        assert.deepEqual(heavy(trace), [], `${host} ${toolName}: an ordinary call loaded node:child_process or node:crypto`)
+        assert.equal(trace.existsSync, host === 'codex' ? 1 : 0, `${host} ${toolName}: the ordinary path made ${trace.existsSync} existsSync calls`)
+      }
+      ok(`${host}: ${calls.length} ordinary calls outside a child load no policy module, no node:child_process and no node:crypto, after ${host === 'codex' ? 'one existsSync' : 'an env read and no existsSync'}`)
+    }
+    for (const prompt of ['Run the prep scouts for issue 12.', 'Explain what <flow-child> means in flow.', `${BANNER}Summarise the README.`]) {
+      const trace = traced('prompt', 'codex', promptCall(randomUUID(), prompt), { env: { FLOW_STATE_DIR: fresh } })
+      silent(trace.run, `codex prompt ${prompt}`)
+      assert.deepEqual([...policies(trace), ...heavy(trace)], [], 'an unmarked prompt loaded a policy module or a heavy builtin')
+      assert.equal(trace.existsSync, 0, 'an unmarked prompt touched the index')
+    }
+    const bind = traced('prompt', 'codex', promptCall(randomUUID(), TASK), { env: { FLOW_STATE_DIR: join(tmp, 'fastpath-bind-state') } })
+    assert.equal(context(bind.run, 'a traced bind'), CHILD_CONTEXT)
+    assert.deepEqual([...policies(bind), ...heavy(bind)], [], 'a bind loaded a policy module or a heavy builtin')
+    assert.equal(existsSync(fresh), false, 'an ordinary session wrote state')
+    ok('a Codex prompt without the marker alone on line 1 loads nothing and touches no file, a bind loads no policy and no node:crypto, and no ordinary call writes state')
+
+    for (const host of HOSTS) {
+      for (const body of ['', '{', 'null', '[]', '"text"', '{"session_id":', '7']) {
+        silent(guard('pre', host, body, { env: { FLOW_STATE_DIR: fresh } }), `${host} pre unreadable ${JSON.stringify(body)}`)
+      }
+      silent(guard('pre', host, { session_id: randomUUID() }, { env: { FLOW_STATE_DIR: fresh } }), `${host} pre with no tool`)
+    }
+    for (const body of ['', '{', 'null', '[]', '"text"', '{"prompt":', JSON.stringify({ session_id: randomUUID(), prompt: 7 }), JSON.stringify({ session_id: randomUUID() })]) {
+      silent(guard('prompt', 'codex', body, { env: { FLOW_STATE_DIR: fresh } }), `codex prompt unreadable ${JSON.stringify(body)}`)
+    }
+    for (const body of ['', '{', 'null', '[]', '"text"']) {
+      denied(guard('pre', 'claude', body, { env: { T3CODE_THREAD_ID: CHILD_THREAD } }), /^flow child: the tool call could not be read/, `claude child unreadable ${JSON.stringify(body)}`)
+    }
+    assert.equal(existsSync(fresh), false, 'an unreadable body wrote state')
+    ok('a body the guard cannot read gets no answer outside a child on either host, and is denied in a Claude child, whose role does not come from the body')
+
+    for (const args of [['pre', 'agy'], ['pre'], ['stop', 'claude'], []]) {
+      const run = spawnSync(process.execPath, [GUARD, ...args], { input: JSON.stringify(preCall('claude', randomUUID(), 'Bash', { command: 'git push' })), encoding: 'utf8', env: { ...env, T3CODE_THREAD_ID: CHILD_THREAD } })
+      assert.equal(run.status, 0, `child-guard ${args.join(' ')} exited ${run.status}`)
+      assert.equal(run.stdout, '', `child-guard ${args.join(' ')} answered`)
+      assert.match(run.stderr, /^child-guard: expected /, `child-guard ${args.join(' ')} said nothing on stderr`)
+    }
+    ok('an unknown mode or host exits 0 with a stderr diagnostic and no answer')
+  }
+
+  // ------------------------------------------------------------------------ the shell reader
+
+  section('the shell reader, asked directly')
+  {
+    const policy = await import(pathToFileURL(join(ROOT, 'lib', 'child-policy.mjs')).href)
+    const shell = {
+      claude: (command) => ({ host: 'claude', toolName: 'Bash', toolInput: { command } }),
+      codex: (command) => ({ host: 'codex', toolName: 'Bash', toolInput: { command } }),
+      antigravity: (command) => ({ host: 'antigravity', toolName: 'run_command', toolInput: { CommandLine: command } }),
+    }
+    const reads = (refused, allowed) => {
+      for (const [host, call] of Object.entries(shell)) {
+        for (const [command, pattern] of refused) assert.match(policy.childCallProblem(call(command)) ?? 'allowed', pattern, `${host} ${command}`)
+        for (const command of allowed) assert.equal(policy.childCallProblem(call(command)), null, `${host} ${command}`)
+      }
+    }
+    const each = (pattern, commands) => commands.map((command) => [command, pattern])
+
+    reads([...SHELL_DENIED, ...each(PUSH, [
+      'git -C /r push', 'cd /r && git push --force-with-lease', 'bash -c "git push"', '\\git push', '/usr/bin/git -c x=y push', 'git --git-dir /r/.git push',
+      'git --no-pager push', 'git -C /r -c a=b --work-tree=/r push origin HEAD',
+    ])], [...SHELL_ALLOWED, ...ACCEPTED_GAPS, 'git log --grep push', 'git stash', 'git -C /r commit -m x -- a.txt', 'git config --get remote.pushDefault', 'git -C push status', 'git'])
+    ok('git push is denied past git\'s own options, behind a cd, in a shell string and by path; every other git call runs')
+
+    reads(each(MODEL, [
+      'X=1 codex', '\\codex exec', 'env X=1 codex', 'env -i PATH=/bin codex', 'exec codex', 'nohup codex exec x', 'timeout 5 codex', 'timeout -s KILL 5m claude -p x',
+      'nice -n 5 codex', 'xargs -n1 codex < list', 'npx codex', 'npx -y @openai/codex@latest exec x', 'bunx codex', 'pnpx codex', 'npm exec codex', 'npm x codex',
+      'npm exec -- codex', 'npx -c codex', 'sh -c \'claude -p x\'', 'bash -c "codex exec"', 'zsh -c "codex exec"', 'bash -lc codex', 'eval "codex exec"',
+      'ls && codex exec x', 'ls | codex', 'ls\ncodex', 'builtin codex', 'env -S codex\\ exec', '/usr/local/bin/agy chat', 'env agy', 'timeout 60 antigravity acp',
+      't3 acp-mcp-call orchestrator_capabilities \'{}\'', '/home/u/.t3/runtime/versions/0.1.13/t3 acp-mcp-call delegate_task -', 'node cli.js /opt/t3/acp-mcp-call x',
+      'grep -rn acp-mcp-call docs',
+    ]), ['which codex', 'ls dir/codex', 'echo codex', 'cat codex.md', 'grep -r claude .', 'echo "$(which codex)"', 'git log --grep codex', 'command -v codex', 'command -pv claude',
+      'which agy', 'cat antigravity.md', 'echo "acp-mcp-call"', 'ls acp-mcp-call.cmd'])
+    ok('claude, codex, agy and antigravity are denied in command position, behind env, exec, nohup, timeout, nice, xargs, builtin, npx, bunx, pnpx, npm exec and a shell, and in a string a shell or eval runs; acp-mcp-call is denied as a bare argument too; naming one as an argument, or in quotes, runs')
+
+    reads([
+      ['sudo codex exec x', MODEL], ['sudo -u root -- git push', PUSH], ['sudo -E X=1 claude -p x', MODEL], ['command codex', MODEL], ['command -p git push', PUSH],
+      ['time -p codex', MODEL], ['/usr/bin/time -f %e -o t.log codex', MODEL], ['stdbuf -oL -e 0 codex exec x', MODEL], ['builtin command git push', PUSH],
+      ['builtin exec gh pr create', GH], ['env -S git\\ push', PUSH], ['nice -n 5 timeout 9 env git push', PUSH], ['xargs -I {} git push', PUSH],
+    ], ['command -v codex', 'command -V git', 'command -pv claude', 'sudo -l', 'time -p ls', 'stdbuf -oL git log', 'builtin cd /tmp', 'env', 'nohup'])
+    ok('sudo, command, builtin, time, stdbuf, env (-S included), nice, timeout and xargs are followed, chained, to the command they run; command -v is a lookup')
+
+    reads([
+      ['(git push origin HEAD)', PUSH], ['( git push )', PUSH], ['{ git push; }', PUSH], ['if git push; then :; fi', PUSH], ['while codex exec x; do :; done', MODEL],
+      ['until git push; do :; done', PUSH], ['if :; then git push; else :; fi', PUSH], ['if :; then :; else git push; fi', PUSH], ['if :; then :; elif git push; then :; fi', PUSH],
+      ['for x in a; do git push; done', PUSH], ['! git push', PUSH], ['watch git push', PUSH], ['watch -n 5 git push', PUSH], ['eval git push', PUSH],
+      ['find . -exec git push \\;', PUSH], ['find . -execdir codex exec x +', MODEL], ['find . -ok git push \\;', PUSH], ['find . -okdir git push {} +', PUSH],
+      ['find . -exec env git push \\;', PUSH], ['nice find . -exec git push \\;', PUSH],
+    ], [
+      'if test -f x; then cat x; fi', '(cd /tmp && ls)', '(git status)', '( git log -1 )', '{ ls; }', "find . -name '*.mjs' -exec grep -l stateDir {} +", 'find . -exec echo {} \\;',
+      'watch -n1 ls', 'watch -n 1 git status', 'eval ls', 'while read x; do echo $x; done', '! test -f x', 'echo if then git push',
+    ])
+    ok('the command word is read past if, then, else, elif, do, while, until, !, a group\'s ( or { and watch and eval, and into the command after find -exec, -execdir, -ok or -okdir')
+
+    reads(each(GH, [
+      'gh auth status --show-token', 'gh auth status -t', 'gh auth status -ht github.com', 'gh auth --show-token=true status', 'gh --show-token=true auth status', 'gh -t auth status',
+      'gh -R o/r pr merge 3', 'gh issue comment 4 --body x', 'gh release create v1', 'gh repo delete o/r --yes', 'gh pr checkout 3', 'gh secret set TOKEN', 'gh variable set X',
+      'gh run rerun 12', 'gh run cancel 12', 'gh workflow run ci.yml', 'gh label create bug', 'gh auth token', 'gh co 3', 'gh', 'gh pr "view" 3',
+      'gh api --method=PATCH repos/o/r', 'gh api --method DELETE repos/o/r', 'gh api repos/o/r/issues -f title=x', 'gh api graphql -F n=1', 'gh api repos/o/r --input body.json',
+      'gh api repos/o/r --raw-field=a=b', 'gh api -X "POST" repos/o/r',
+    ]), [
+      'gh pr checks 3', 'gh pr diff 3', 'gh issue view 4 --comments', 'gh run view 12 --log', 'gh workflow list', 'gh release list', 'gh repo view o/r', 'gh label list',
+      'gh gist list', 'gh search prs --author x', 'gh --version', 'gh -R o/r pr view 3', 'gh api repos/x', 'gh api -X GET repos/o/r', 'gh api --method get repos/o/r',
+      'gh api "repos/o/r/pulls?per_page=1&page=2"',
+    ])
+    reads(each(/^flow child \(gh api separate flags\)/, ['gh api -iXDELETE repos/o/r', 'gh api -if title=x repos/o/r/issues', 'gh api -XPOST repos/o/r', 'gh api -XGET repos/o/r', 'gh api repos/o/r -iFx=1']),
+      ['gh api -i repos/o/r', 'gh api -X GET -i repos/o/r', 'gh api --paginate repos/o/r/pulls', 'gh api -H "Accept: x" repos/o/r'])
+    ok('gh runs its read verbs, a GET gh api with its short flags apart, gh auth status as exactly those words, and gh --version; every other gh call is denied')
+
+    // Antigravity's names are the design's, not yet a live payload's; its adapter and its payload
+    // fixtures have their own smoke.
+    const agy = (toolName, toolInput = {}) => policy.childCallProblem({ host: 'antigravity', toolName, toolInput })
+    for (const name of ['invoke_subagent', 'define_subagent', 'manage_subagents', 'send_message', 'run_workflow', 'swarm', 'schedule']) assert.match(agy(name) ?? 'allowed', /\(no spawns\)/, name)
+    for (const name of ['ask_question', 'send_to_user']) assert.match(agy(name) ?? 'allowed', /\(no human questions\)/, name)
+    for (const name of ['list_resources', 'read_resource', 'call_mcp_tool']) assert.match(agy(name) ?? 'allowed', /\(MCP resources\)/, name)
+    for (const tool of T3_READS) assert.equal(agy(`mcp_t3-code_${tool}`), null, tool)
+    for (const name of ['mcp_t3-code_delegate_task', 'mcp_t3-code_pull_request_merge', 'mcp_other_tool', 'mcp__t3-code__read_issue']) assert.match(agy(name) ?? 'allowed', /\(MCP allowlist\)/, name)
+    assert.match(agy('run_command', { command: 'git push' }) ?? 'allowed', /\(shell\)/)
+    for (const name of ['view_file', 'write_to_file', 'Bash']) assert.equal(agy(name, { command: 'git push' }), null, name)
+    assert.throws(() => policy.childCallProblem({ host: 'cursor', toolName: 'Bash', toolInput: {} }), /unknown host/)
+    ok('the antigravity table denies its spawn, question and resource tools and every mcp_ tool but T3\'s six reads, reads run_command\'s CommandLine, and an unknown host throws')
+  }
+} finally {
+  rmSync(tmp, { recursive: true, force: true })
+}
+
+console.log(`\nchild guard: ALL PASS (${checks} checks)`)
