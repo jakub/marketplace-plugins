@@ -4,6 +4,12 @@
 //   inject-charter.mjs session <claude|codex|antigravity>    SessionStart: whole charter/charter.md
 //   inject-charter.mjs subagent <claude|codex|antigravity>   SubagentStart (or Antigravity seat SessionStart): seat half
 //
+// A session T3's delegate_task started is a seat, not an orchestrator, so on Claude and Antigravity
+// `session` gives that one the seat half instead. lib/child-index.mjs reads the role from
+// T3CODE_THREAD_ID; a launched thread and a UI thread are orchestrators and get the whole file.
+// Codex hooks never see the variable, so a Codex session always gets the whole file, and the
+// prompt hook in child-guard.mjs sets the orchestrator half aside for a child.
+//
 // Claude Code caps one hook's output at 10,000 characters and swaps anything larger for a 2KB
 // preview plus a file path. The session then runs on a fragment while the global CLAUDE.md's
 // <flow-charter> presence check still passes. So an oversize charter is refused, never cut: the
@@ -25,6 +31,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { seatPayload } from '../../lib/charter-payload.mjs'
+import { delegatedThread } from '../../lib/child-index.mjs'
 import { readHookInput } from './wire.mjs'
 
 // A margin under the host's 10,000. smoke-charter.mjs fails at 9,500, so an edit that grows the
@@ -55,14 +62,25 @@ function readCharter() {
   }
 }
 
+function seatHalf(charter) {
+  try {
+    return seatPayload(charter)
+  } catch (error) {
+    complain(error.message)
+    return null
+  }
+}
+
 async function main() {
   if (!['claude', 'codex', 'antigravity'].includes(host)) return complain(`expected host "claude", "codex" or "antigravity", got ${JSON.stringify(host)}`)
   if (mode === 'session') {
     const charter = readCharter()
     if (charter === null) return
-    const text = charter.length <= SESSION_CAP
-      ? charter
-      : `<!-- flow charter refused: charter/charter.md is ${charter.length} characters, over the ${SESSION_CAP} one SessionStart hook carries whole. This session runs without the charter. Tell the human. -->\n`
+    let text
+    if (host !== 'codex' && delegatedThread()) text = seatHalf(charter)
+    else if (charter.length <= SESSION_CAP) text = charter
+    else text = `<!-- flow charter refused: charter/charter.md is ${charter.length} characters, over the ${SESSION_CAP} one SessionStart hook carries whole. This session runs without the charter. Tell the human. -->\n`
+    if (text === null) return
     return process.stdout.write(host === 'antigravity' ? antigravityStep(text) : text)
   }
   if (mode === 'subagent') {
@@ -72,12 +90,8 @@ async function main() {
     if (host === 'claude' && CLAUDE_SKIPPED.includes(event?.agent_type)) return
     const charter = readCharter()
     if (charter === null) return
-    let additionalContext
-    try {
-      additionalContext = seatPayload(charter)
-    } catch (error) {
-      return complain(error.message)
-    }
+    const additionalContext = seatHalf(charter)
+    if (additionalContext === null) return
     if (host === 'antigravity') return process.stdout.write(antigravityStep(additionalContext))
     return process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SubagentStart', additionalContext } }))
   }

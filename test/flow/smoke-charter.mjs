@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Charter delivery, through the real hook script and the real hook registrations: the session
-// gets the whole charter under one hook's cap or a refusal with no tag, every seat gets the same
-// seat half, Claude skips Explore and fork, and a broken charter never fails a hook.
+// gets the whole charter under one hook's cap or a refusal with no tag, a delegated T3 child's
+// session gets the seat half on Claude and Antigravity, every seat gets the same seat half, Claude
+// skips Explore and fork, and a broken charter never fails a hook.
 // Run: node test/flow/smoke-charter.mjs
 
 import assert from 'node:assert/strict'
@@ -11,6 +12,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SEAT_MARKER, seatPayload } from '../../plugins/flow/lib/charter-payload.mjs'
+
+// This suite runs inside delegated T3 children, whose environment names a child thread, and every
+// session hook spawned below would then deliver the seat half. A case that wants the role sets it.
+delete process.env.T3CODE_THREAD_ID
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'plugins', 'flow')
 const CAP = 9_500
@@ -91,6 +96,46 @@ try {
     assert.ok(text.startsWith('<flow-charter>'), 'the antigravity session payload does not open with the tag')
     assert.ok(text.length <= CAP, `the antigravity session payload is ${text.length} characters, over ${CAP}`)
     ok(`an antigravity session gets the whole charter in injectSteps, ${text.length} characters, under ${CAP}`)
+  }
+
+  // The role split. T3 sets T3CODE_THREAD_ID per spawned process, and Codex hooks never see it.
+  {
+    const seatHalf = seatPayload(charter)
+    const roots = { CLAUDE_PLUGIN_ROOT: ROOT, PLUGIN_ROOT: ROOT }
+    const session = (host, thread, env = roots) => {
+      const { stdout, stderr } = inject(['session', host], { env: thread === undefined ? env : { ...env, T3CODE_THREAD_ID: thread } })
+      return { text: host === 'antigravity' && stdout !== '' ? agyMessageOf(stdout) : stdout, stderr }
+    }
+    const CHILD = 'thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007'
+    const ORCHESTRATORS = {
+      'a launched thread': 'mcp:launch:0123456789abcdef',
+      'a launched thread named by a UUID': 'mcp:00000000-0000-4000-8000-000000000004',
+      'a UI thread': '00000000-0000-4000-8000-000000000002',
+      'no thread id': undefined,
+      'an empty thread id': '',
+      'a thread id that only contains the child prefix': `mcp:${CHILD}`,
+    }
+    for (const host of ['claude', 'antigravity']) {
+      const child = session(host, CHILD).text
+      assert.equal(child, seatHalf, `a delegated ${host} child's session did not get seatPayload() verbatim`)
+      assert.ok(child.startsWith('<flow-charter scope="seat">') && !child.includes('## Orchestration') && child.includes('## Seat Contract'))
+      for (const [what, thread] of Object.entries(ORCHESTRATORS)) {
+        assert.equal(session(host, thread).text, charter, `${what} on ${host} did not get the whole charter`)
+      }
+      ok(`on ${host}, a thread:delegated-task: session gets the seat half, and a launched thread, a UI thread and a session with no thread id get the whole charter`)
+    }
+    for (const [what, thread] of Object.entries({ 'a delegated child': CHILD, ...ORCHESTRATORS })) {
+      assert.equal(session('codex', thread).text, charter, `${what} on codex did not get the whole charter`)
+    }
+    ok('on codex, every session gets the whole charter, whatever T3CODE_THREAD_ID says')
+
+    const twoMarkers = rootWith('child-two-markers', charter.replace(SEAT_MARKER, `${SEAT_MARKER}\n${SEAT_MARKER}`))
+    for (const host of ['claude', 'antigravity']) {
+      const broken = session(host, CHILD, { CLAUDE_PLUGIN_ROOT: twoMarkers, PLUGIN_ROOT: twoMarkers })
+      assert.equal(broken.text, '', `a delegated ${host} child got a payload from a charter with two markers`)
+      assert.match(broken.stderr, /exactly one seat-rules marker/)
+    }
+    ok('a delegated child\'s session with a broken charter exits 0 with empty stdout and a stderr diagnostic')
   }
 
   for (const [file, variable, host] of [['hooks.json', 'CLAUDE_PLUGIN_ROOT', 'claude'], ['codex.json', 'PLUGIN_ROOT', 'codex']]) {
