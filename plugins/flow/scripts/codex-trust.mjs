@@ -27,7 +27,9 @@
 //     manager installs flow at <home>/plugins/cache/<marketplace>/flow/<version>, so a copy there
 //     reads the marketplace from its own path, and a source checkout reads the name from the
 //     manifest of the marketplace repository whose plugins/flow it is. A copy that is neither
-//     names no id and fails HOOKS_MISMATCH rather than guess one.
+//     names no marketplace: the one install-agy.mjs writes under ~/.local/share/flow/agy, which
+//     an Antigravity session runs this from. Its id is the one flow@<marketplace> that the next
+//     rule finds, and two of them fail HOOKS_MISMATCH rather than guess one.
 //   - the command is a handler command of this copy's hooks/codex.json with ${PLUGIN_ROOT} standing
 //     for one plugin root, the sourcePath is that root's hooks/codex.json, and that file's bytes are
 //     this copy's hooks/codex.json's bytes.
@@ -213,13 +215,12 @@ function ownPluginId() {
   const entry = Array.isArray(manifest?.plugins) ? manifest.plugins.find((plugin) => plugin?.name === 'flow') : undefined
   let source = null
   try { source = realpathSync(join(repo, entry.source)) } catch {}
-  if (typeof manifest?.name === 'string' && manifest.name !== '' && source === PLUGIN_ROOT) return `flow@${manifest.name}`
-  return fail('HOOKS_MISMATCH', 'This copy of flow is neither in a plugin cache nor the flow of a marketplace repository, so it cannot name the plugin id whose hooks are flow\'s.')
+  return typeof manifest?.name === 'string' && manifest.name !== '' && source === PLUGIN_ROOT ? `flow@${manifest.name}` : null
 }
 
 function flowKeys(listed, handlers) {
   if (!Array.isArray(listed?.data)) fail('PROVIDER_ERROR', 'Codex answered hooks/list without a list.')
-  const pluginId = ownPluginId()
+  const named = ownPluginId()
   const own = readFileSync(CODEX_HOOKS)
   const same = new Map()
   const sameBytes = (path) => {
@@ -234,7 +235,7 @@ function flowKeys(listed, handlers) {
   for (const scope of listed.data) {
     for (const hook of Array.isArray(scope?.hooks) ? scope.hooks : []) {
       if (hook?.source !== 'plugin' || hook.handlerType !== 'command' || typeof hook.key !== 'string' || typeof hook.command !== 'string') continue
-      if (hook.pluginId !== pluginId) continue
+      if (named === null ? typeof hook.pluginId !== 'string' || !hook.pluginId.startsWith('flow@') : hook.pluginId !== named) continue
       for (const handler of handlers) {
         const match = handler.pattern.exec(hook.command)
         const roots = new Set(match ? match.slice(1) : [])
@@ -246,11 +247,16 @@ function flowKeys(listed, handlers) {
     }
   }
   const found = [...byKey.values()]
+  const ids = [...new Set(found.map(({ hook }) => hook.pluginId))].sort()
+  if (ids.length > 1) {
+    fail('HOOKS_MISMATCH', `This copy of flow is in no plugin cache and no marketplace repository, so it names no marketplace, and Codex lists ${ids.length} plugins (${ids.join(', ')}) whose hooks/codex.json is this copy's. Run the copy Codex installed instead: <its plugin root>/scripts/codex-trust.mjs.`, { pluginIds: ids })
+  }
+  const pluginId = named ?? ids[0] ?? null
   const roots = new Set(found.map(({ root }) => root))
   const unmatched = handlers.filter((handler) => found.filter((entry) => entry.handler === handler).length !== 1)
   const keyed = found.every(({ hook }) => hook.key.startsWith(`${pluginId}:hooks/codex.json:`))
   if (unmatched.length > 0 || found.length !== handlers.length || roots.size !== 1 || !keyed) {
-    fail('HOOKS_MISMATCH', `Codex lists ${found.length} hook(s) of ${pluginId} that run flow's Codex handlers from a hooks/codex.json identical to this copy's, and this copy of flow registers ${handlers.length}, one each, from one root. The flow Codex installed is another version than this one, or is not installed or enabled, so its trust cannot be read against this copy.`,
+    fail('HOOKS_MISMATCH', `Codex lists ${found.length} hook(s) of ${pluginId ?? 'any flow@<marketplace>'} that run flow's Codex handlers from a hooks/codex.json identical to this copy's, and this copy of flow registers ${handlers.length}, one each, from one root. The flow Codex installed is another version than this one, or is not installed or enabled, so its trust cannot be read against this copy.`,
       { pluginId, expected: handlers.length, found: found.length, unmatched: unmatched.map((handler) => handler.command) })
   }
   const odd = found.filter(({ hook }) => typeof hook.currentHash !== 'string' || !CURRENT_HASH.test(hook.currentHash)).map(({ hook }) => hook.key)

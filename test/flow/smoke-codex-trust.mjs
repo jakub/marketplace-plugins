@@ -15,6 +15,9 @@
 // So a Codex release that changes what the script depends on fails the live cases, and the fake
 // stays honest because the same assertions hold on both.
 //
+// The script also runs from a copy laid out as install-agy.mjs writes one, which sits in no plugin
+// cache and no marketplace repository: both worlds list and write through it.
+//
 // Run: node test/flow/smoke-codex-trust.mjs
 
 import assert from 'node:assert/strict'
@@ -36,6 +39,9 @@ const OWN_HOOKS = readFileSync(join(PLUGIN, 'hooks', 'codex.json'))
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'flow-smoke-codex-trust-')))
 delete process.env.T3CODE_THREAD_ID
 delete process.env.CODEX_HOME
+const AGY_COPY = join(tmp, 'agy-home', '.local', 'share', 'flow', 'agy', `${JSON.parse(readFileSync(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version}-0123456789ab`, 'flow')
+cpSync(PLUGIN, AGY_COPY, { recursive: true })
+const AGY_SCRIPT = join(AGY_COPY, 'scripts', 'codex-trust.mjs')
 
 let checks = 0
 const ok = (line) => { checks++; console.log(`  ok: ${line}`) }
@@ -339,6 +345,7 @@ async function shared(make, label) {
     assert.equal(trust([], world).digest, out.digest)
     const installedScript = join(world.root, 'scripts', 'codex-trust.mjs')
     if (world.kind === 'live') assert.deepEqual(trust([], world, { script: installedScript }), out, 'the copy Codex installed lists something else than this checkout\'s')
+    assert.deepEqual(trust([], world, { script: AGY_SCRIPT }), out, 'a copy laid out like the agy install lists something else than this checkout\'s')
     assert.deepEqual(await world.state(), {}, 'a listing wrote trust')
     ok(`${label}: a plain listing names the Codex home, its config file and the installed plugin root, lists flow's ${HANDLERS} hook keys alone with command, enabled, trust status and a split currentHash, prints the digest of keys and plugin tree, writes nothing, and exits 1 while they are untrusted`)
   }
@@ -410,6 +417,19 @@ async function shared(make, label) {
     assert.deepEqual([drifted.trusted, drifted.keys.map((key) => key.trustStatus)], [false, listed.keys.map(() => 'modified')])
     assert.notEqual(drifted.digest, listed.digest)
     ok(`${label}: with nothing disabled the write exits 0, a fresh process reads every flow key back trusted and exits 0, the lookalike plugin's keys stay unwritten, and one changed non-hook file afterwards reads every key modified and exits 1`)
+  }
+
+  {
+    const world = await make()
+    const listed = trust([], world, { script: AGY_SCRIPT })
+    assert.deepEqual([listed.ok, listed.trusted, listed.pluginId, listed.pluginRoot, listed.keys.length], [true, false, PLUGIN_ID, world.root, HANDLERS], JSON.stringify(listed))
+    refused(trust(['--write', '--expect', 'f'.repeat(64)], world, { script: AGY_SCRIPT }), 'HOOKS_CHANGED', 'a digest from nowhere, from the agy copy')
+    assert.deepEqual(await world.state(), {}, 'a refused write from the agy copy wrote trust')
+    const wrote = trust(['--write', '--expect', listed.digest], world, { script: AGY_SCRIPT })
+    assert.deepEqual([wrote.ok, wrote.wrote, wrote.trusted, wrote.pluginId, wrote.digest], [true, true, true, PLUGIN_ID, listed.digest], JSON.stringify(wrote))
+    assert.deepEqual(await world.state(), Object.fromEntries(listed.keys.map((key) => [key.key, halves(key)])), 'the write from the agy copy named a key that is not flow\'s')
+    assert.deepEqual(trust([], world), { ...wrote, wrote: false }, 'this checkout reads something else than the agy copy wrote')
+    ok(`${label}: a copy laid out like the agy install, in no plugin cache and no marketplace repository, lists the one installed flow whose hooks file is its own, and --write --expect from it trusts flow's keys alone, with the lookalike plugin installed beside it`)
   }
 }
 
@@ -504,9 +524,20 @@ async function faults() {
     const checkout = copyAt(join(tmp, 'identity', 'repo', 'plugins', 'flow'), { name: 'elsewhere', plugins: [{ name: 'flow', source: './plugins/flow' }] })
     assert.deepEqual([...new Set(trust([], both(), { script: checkout }).keys.map((key) => key.key.split(':')[0]))], ['flow@elsewhere'])
     assert.deepEqual([...new Set(trust([], both()).keys.map((key) => key.key.split(':')[0]))], [PLUGIN_ID])
-    const bare = copyAt(join(tmp, 'identity', 'bare', 'plugins', 'flow'))
-    refused(trust([], both(), { script: bare }), 'HOOKS_MISMATCH', 'a copy that names no marketplace')
-    ok('the plugin id is the running copy\'s: a copy in a plugin cache reads its marketplace from its path, a checkout from its marketplace manifest, and a copy that is neither fails HOOKS_MISMATCH')
+    const ids = (out) => [...new Set(out.keys.map((key) => key.key.split(':')[0]))]
+    for (const [what, script] of [['a copy in a plugins/flow that no marketplace manifest names', copyAt(join(tmp, 'identity', 'bare', 'plugins', 'flow'))], ['a copy laid out like the agy install', AGY_SCRIPT]]) {
+      assert.deepEqual(ids(trust([], fakeWorld({ plugins: [{ pluginId: 'flow@elsewhere' }, { pluginId: DECOY_ID }] }), { script })), ['flow@elsewhere'], what)
+      const twice = both()
+      for (const args of [[], ['--write', '--expect', 'a'.repeat(64)]]) {
+        const error = refused(trust(args, twice, { script }), 'HOOKS_MISMATCH', `${what}, with two marketplaces' flow installed ${args.join(' ')}`)
+        assert.deepEqual(error.details.pluginIds, [PLUGIN_ID, 'flow@elsewhere'].sort(), what)
+      }
+      assert.ok(!twice.sent().some((message) => message.method === 'config/batchWrite'), `${what}: a refusal wrote trust`)
+      const lookalike = fakeWorld({ plugins: [{ pluginId: DECOY_ID }] })
+      assert.equal(refused(trust([], lookalike, { script }), 'HOOKS_MISMATCH', `${what}, with a lookalike plugin and no flow`).details.found, 0)
+      refused(trust([], fakeWorld({ hooksBytes: Buffer.concat([OWN_HOOKS.subarray(0, -1), Buffer.from(' ')]) }), { script }), 'HOOKS_MISMATCH', `${what}, with a flow whose hooks file is one byte apart`)
+    }
+    ok('the plugin id is the running copy\'s: a copy in a plugin cache reads its marketplace from its path, and a checkout from its marketplace manifest; a copy that is neither takes the one flow@<marketplace> Codex lists with its own hooks file, never a plugin of another name, and fails HOOKS_MISMATCH when two marketplaces\' flow match')
   }
 
   {
