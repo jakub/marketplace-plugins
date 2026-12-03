@@ -5,7 +5,9 @@
 //
 // Every answer is built to the exact shape, with no extra keys: Codex fails open on a
 // hookSpecificOutput carrying a key it does not know, so a stray key turns a deny into a
-// pass. No helper here emits an explicit allow; a hook that allows prints nothing.
+// pass. On Claude and Codex no helper emits an explicit allow; a hook that allows prints nothing.
+// Antigravity is the exception: its PreToolUse reads `{}` as a deny, so its adapter always answers
+// with agyAllow or agyDeny.
 
 import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
@@ -67,6 +69,30 @@ export const elicitationDecline = () => ({
     action: 'decline',
   },
 })
+
+/**
+ * Antigravity's PreToolUse answers. agy reads `{}` as a deny with an empty reason, ignores `ask`
+ * under full-access, and blocks on a crash, a timeout or malformed stdout (measured on T3's bundled
+ * cli-1.5.13, test/flow/fixtures/cp0/agy-pretooluse-cases.json), so an allow is always explicit and
+ * every refusal is a deny.
+ */
+export const agyAllow = () => ({ decision: 'allow' })
+export const agyDeny = (reason) => ({ decision: 'deny', reason })
+
+/**
+ * An Antigravity PreToolUse call as {toolName, toolInput, cwd}, or null when its tool name cannot
+ * be read. agy sends the tool as `toolCall.name` and its arguments as `toolCall.args`, with a
+ * `toolSummary` key added; a call with no args reads as `{}`. `cwd` is the agent's directory: the
+ * payload's `cwd`, else the first of `workspacePaths`, else null. Never the hook process's own
+ * directory, which agy sets to the folder holding hooks.json.
+ */
+export function agyToolCall(input) {
+  const call = input?.toolCall
+  if (typeof call?.name !== 'string' || call.name === '') return null
+  const args = call.args ?? {}
+  const dir = [input.cwd, input.workspacePaths?.[0]].find((path) => typeof path === 'string' && path !== '')
+  return { toolName: call.name, toolInput: args, cwd: dir ?? null }
+}
 
 /**
  * The hook call on stdin, or null when there is nothing usable there.

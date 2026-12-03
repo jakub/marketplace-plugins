@@ -1,0 +1,25 @@
+{
+  "flow-session": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./hooks/scripts/inject-charter.mjs session antigravity",
+        "timeout": 5
+      }
+    ]
+  },
+  "flow-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/scripts/agy-guard.mjs",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

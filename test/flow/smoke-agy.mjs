@@ -1,0 +1,284 @@
+#!/usr/bin/env node
+// Smoke for flow on Antigravity (agy): hooks/scripts/agy-guard.mjs as agy runs it, one process per
+// call with the call as JSON on stdin and the process started in another directory, the way agy
+// starts a plugin's hooks in the plugin folder. The calls are the live payloads in
+// test/flow/fixtures/cp0/agy-pretooluse-cases.json with their tool and arguments swapped per case.
+//
+// What it holds: every answer is exactly {"decision":"allow"} or {"decision":"deny","reason":...},
+// never `{}` and never empty; a delegated child is denied spawns, questions, off-allowlist MCP,
+// git push, gh writes and model CLIs, and the same calls run outside a child; a parent's
+// delegate_task names its runtimeMode and marker; a merge in a .flow/managed repository is denied
+// by the payload's directory, not the hook's, and the executor's own command line never is;
+// protected files, publication, the git rules and the backlog rule hold on agy's tool names; a
+// call it cannot read and an internal error are denies; an ordinary call loads no policy module;
+// and the root hooks.json registers both commands so they run from the plugin folder.
+// inject-charter.mjs's role split on agy is smoke-charter.mjs's.
+// Run: node test/flow/smoke-agy.mjs
+
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+// This suite runs inside delegated T3 children, whose environment names a child thread, and every
+// hook spawned below would then read itself as a child. A case that wants the role sets it.
+delete process.env.T3CODE_THREAD_ID
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = join(HERE, '..', '..', 'plugins', 'flow')
+const GUARD = join(ROOT, 'hooks', 'scripts', 'agy-guard.mjs')
+const EXECUTOR = join(ROOT, 'scripts', 'land-merge.mjs')
+const SHA = '0123456789abcdef0123456789abcdef01234567'
+const ALLOW = '{"decision":"allow"}'
+
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'flow-smoke-agy-')))
+mkdirSync(join(tmp, 'home'))
+const env = {
+  ...process.env, HOME: join(tmp, 'home'), XDG_STATE_HOME: join(tmp, 'xdg'), FLOW_STATE_DIR: join(tmp, 'state'),
+  GIT_CONFIG_GLOBAL: join(tmp, 'none'), GIT_CONFIG_SYSTEM: join(tmp, 'none'),
+  GIT_AUTHOR_NAME: 'flow smoke', GIT_AUTHOR_EMAIL: 'smoke@example.invalid',
+  GIT_COMMITTER_NAME: 'flow smoke', GIT_COMMITTER_EMAIL: 'smoke@example.invalid',
+}
+
+let checks = 0
+const ok = (line) => { checks += 1; console.log(`  ok: ${line}`) }
+const section = (line) => console.log(`\n${line}`)
+
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+function repo(name, { marker }) {
+  const dir = join(tmp, name)
+  mkdirSync(join(dir, '.flow'), { recursive: true })
+  git(dir, 'init', '-q', '-b', 'main')
+  writeFileSync(join(dir, 'README.md'), 'smoke\n')
+  if (marker) writeFileSync(join(dir, '.flow', 'managed'), 'flow manages merges here\n')
+  git(dir, 'add', '.')
+  git(dir, 'commit', '-q', '-m', 'init')
+  return dir
+}
+const managed = repo('managed', { marker: true })
+const plain = repo('plain', { marker: false })
+// agy starts a plugin's hooks in the plugin folder, which is never the agent's repository.
+const hookDir = join(tmp, 'plugin-dir')
+mkdirSync(hookDir)
+
+// ------------------------------------------------------------------------------- the harness
+
+const fixture = JSON.parse(readFileSync(join(HERE, 'fixtures', 'cp0', 'agy-pretooluse-cases.json'), 'utf8'))
+const CHILD_THREAD = 'thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007'
+const { toolCall: _call, ...BASE } = fixture.cases[0].payload
+assert.equal(BASE.hookEventName, 'PreToolUse')
+const call = (name, args, fields = {}) => ({ ...BASE, cwd: plain, workspacePaths: [plain], ...fields, toolCall: { id: 'call_1', name, args: { ...args, toolSummary: 'smoke' } } })
+
+// The guard exits 0 and prints one answer on every path.
+function guard(input, { thread, script = GUARD, cwd = hookDir, nodeArgs = [], extra = {} } = {}) {
+  const childEnv = { ...env, ...extra }
+  if (thread !== undefined) childEnv.T3CODE_THREAD_ID = thread
+  const run = spawnSync(process.execPath, [...nodeArgs, script], {
+    input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8', env: childEnv, cwd,
+  })
+  assert.equal(run.status, 0, `agy-guard exited ${run.status}: ${run.stderr}`)
+  return run.stdout
+}
+const allowed = (stdout, what) => assert.equal(stdout, ALLOW, `${what}: expected exactly ${ALLOW}, got ${JSON.stringify(stdout)}`)
+function denied(stdout, pattern, what) {
+  assert.notEqual(stdout, '', `${what}: empty answer`)
+  const answer = JSON.parse(stdout)
+  assert.deepEqual(Object.keys(answer), ['decision', 'reason'], `${what}: expected a deny, got ${stdout}`)
+  assert.equal(answer.decision, 'deny', what)
+  assert.equal(typeof answer.reason, 'string', what)
+  assert.ok(answer.reason.length > 0, `${what}: empty reason`)
+  assert.equal(stdout, JSON.stringify({ decision: 'deny', reason: answer.reason }), `${what}: not the exact deny shape`)
+  assert.match(answer.reason, pattern, what)
+  return answer.reason
+}
+const child = (input) => guard(input, { thread: CHILD_THREAD })
+
+try {
+  section('the live payloads, replayed in a delegated child')
+  {
+    const want = {
+      run_command: null, read_file: null, write_file: null, invoke_subagent: /\(no spawns\)/, ask_question: /\(no human questions\)/,
+      'mcp_t3-code_pull_request_merge': /\(MCP allowlist\)/, 'mcp_t3-code_delegate_task': /\(MCP allowlist\)/,
+    }
+    for (const { tool, payload } of fixture.cases) {
+      const pattern = want[tool]
+      assert.ok(pattern !== undefined, `the fixture holds a ${tool} case this smoke does not expect`)
+      const stdout = child(payload)
+      if (pattern === null) allowed(stdout, `fixture ${tool} ${payload.toolCall.args.CommandLine ?? ''}`)
+      else denied(stdout, pattern, `fixture ${tool}`)
+    }
+    ok(`all ${fixture.cases.length} fixture calls get the answer a delegated child should: their echo, read and write run, and their spawn, question, merge and delegate_task are denied`)
+  }
+
+  section('a delegated child is held, and the same call runs outside one')
+  {
+    const ORCHESTRATORS = { 'no thread id': undefined, 'a launched thread': 'mcp:launch:0123456789abcdef', 'a UI thread': '00000000-0000-4000-8000-000000000002' }
+    const cases = [
+      ['invoke_subagent', { Prompt: 'x', Role: 'r', TypeName: 'research' }, /^flow child \(no spawns\)/],
+      ['send_message', { Message: 'x', Recipient: 'parent' }, /^flow child \(no spawns\)/],
+      ['ask_question', { questions: [{ question: 'x?', options: ['a', 'b'] }] }, /^flow child \(no human questions\)/],
+      ['mcp_other_tool', {}, /^flow child \(MCP allowlist\)/],
+      ['list_resources', {}, /^flow child \(MCP resources\)/],
+      ['run_command', { CommandLine: 'git push origin HEAD' }, /^flow child \(no git push\)/],
+      ['run_command', { CommandLine: 'gh pr create --fill' }, /^flow child \(gh reads only\)/],
+      ['run_command', { CommandLine: 'codex exec "do it"' }, /^flow child \(no model through the shell\)/],
+      ['run_command', { CommandLine: 'ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" /opt/t3/cli.js acp-mcp-call delegate_task -' }, /^flow child \(no model through the shell\)/],
+    ]
+    for (const [name, args, pattern] of cases) {
+      denied(child(call(name, args)), pattern, `child ${name} ${args.CommandLine ?? ''}`)
+      for (const [what, thread] of Object.entries(ORCHESTRATORS)) allowed(guard(call(name, args), { thread }), `${what}: ${name} ${args.CommandLine ?? ''}`)
+    }
+    for (const tool of ['read_issue', 'list_issues', 'pull_request_read', 'pull_request_list', 'read_pull_request_guide', 'ci_logs']) {
+      allowed(child(call(`mcp_t3-code_${tool}`, {})), `child ${tool}`)
+    }
+    allowed(child(call('run_command', { CommandLine: 'git status && gh pr view 3' })), 'child reads')
+    denied(child(call('run_command', {})), /could not be read/, 'child run_command without CommandLine')
+    ok('a delegated child is denied spawns, questions, off-allowlist MCP, MCP resources, git push, gh writes, model CLIs and acp-mcp-call, and keeps T3\'s six reads; outside a child (no thread id, a launched thread, a UI thread) the same calls are allowed')
+  }
+
+  section('a parent\'s delegate_task')
+  {
+    const delegate = fixture.cases.find(({ tool }) => tool === 'mcp_t3-code_delegate_task').payload.toolCall.args
+    const task = '<flow-child>\nReview the diff.'
+    const parent = (args) => guard(call('mcp_t3-code_delegate_task', { ...delegate, task, ...args }))
+    denied(parent({ runtimeMode: undefined }), /^flow delegate_task \(runtimeMode\)/, 'no runtimeMode')
+    denied(parent({ runtimeMode: 'inherit' }), /^flow delegate_task \(runtimeMode\)/, 'inherit')
+    denied(parent({ runtimeMode: 'full-access', target: { providerInstanceId: 'codex' } }), /^flow delegate_task \(full access\)/, 'full-access to codex')
+    denied(parent({ runtimeMode: 'full-access' }), /^flow delegate_task \(full access\)/, 'full-access with no target')
+    denied(parent({ runtimeMode: 'auto', task: 'Review the diff.' }), /^flow delegate_task \(child marker\)/, 'no marker')
+    denied(parent({ runtimeMode: 'auto', role: 'reviewer' }), /^flow delegate_task \(role\)/, 'a role')
+    allowed(parent({ runtimeMode: 'auto' }), 'auto with the marker')
+    allowed(parent({ runtimeMode: 'full-access', target: { providerInstanceId: 'antigravity' } }), 'full-access to antigravity')
+    ok('outside a child, delegate_task is denied without runtimeMode, with inherit, with full-access to anything but antigravity, without the marker on line 1 or with a role, and allowed otherwise')
+  }
+
+  section('merges read the payload\'s directory, never the hook\'s')
+  {
+    const merge = (fields, cwd) => guard(call('mcp_t3-code_pull_request_merge', { expectedHeadSha: SHA, number: 12, repository: 'o/r' }, fields), { cwd })
+    const reason = denied(merge({ cwd: managed, workspacePaths: [managed] }, plain), /^flow: this looks like a pull request merge \(it calls T3's `pull_request_merge` tool\)/, 'merge tool in a managed repo')
+    assert.ok(reason.includes(`node "${EXECUTOR}" <pr-number> <expected-head-sha>`), 'the denial does not name the executor by path')
+    allowed(merge({ cwd: plain, workspacePaths: [plain] }, managed), 'merge tool in a plain repo, hook started in a managed one')
+    denied(merge({ cwd: undefined, workspacePaths: [managed] }, plain), /land-merge\.mjs/, 'merge tool with only workspacePaths')
+    denied(merge({ cwd: undefined, workspacePaths: undefined }, managed), /named no working directory/, 'merge tool with no directory')
+    denied(merge({ cwd: join(tmp, 'nowhere') }, plain), /land-merge\.mjs/, 'merge tool in a directory git cannot read')
+
+    const shell = (CommandLine, dir) => guard(call('run_command', { CommandLine }, { cwd: dir, workspacePaths: [dir] }), { cwd: dir === managed ? plain : managed })
+    denied(shell('gh pr merge 12 --squash', managed), /it runs `gh pr merge`.*land-merge\.mjs/s, 'gh pr merge in a managed repo')
+    denied(shell(`gh api -X PUT repos/o/r/pulls/12/merge`, managed), /land-merge\.mjs/, 'gh api merge in a managed repo')
+    allowed(shell('gh pr merge 12 --squash', plain), 'gh pr merge in a plain repo, hook started in a managed one')
+    for (const line of [`node "${EXECUTOR}" 12 ${SHA}`, `node ${EXECUTOR} 12 ${SHA} --reviewed ${SHA} --accept-flake 'ci / unit:flaky test'`, `node plugins/flow/scripts/land-merge.mjs 12 ${SHA}`]) {
+      allowed(shell(line, managed), `the executor: ${line}`)
+    }
+    denied(guard(call('run_command', { CommandLine: 'ls' }, { cwd: undefined, workspacePaths: [] })), /named no working directory/, 'run_command with no directory')
+    ok('pull_request_merge and gh merges are denied by the payload\'s cwd (or workspacePaths[0]) where .flow/managed is committed, naming scripts/land-merge.mjs, whatever directory the hook started in; the executor\'s own command lines run; a call with no directory is denied')
+  }
+
+  section('protected files, publication, git and backlog on agy\'s tool names')
+  {
+    for (const name of ['write_file', 'edit_file']) {
+      denied(guard(call(name, { Path: `${plain}/.env`, Content: 'x' })), /\.env holds real credentials/, `${name} .env`)
+      denied(guard(call(name, { Path: `${plain}/package-lock.json` })), /package-lock\.json is generated/, `${name} lockfile`)
+      denied(guard(call(name, { Path: `${managed}/.flow/managed` })), /\.flow\/managed is the committed marker/, `${name} .flow/managed`)
+      denied(guard(call(name, { Content: 'x' })), /without an inspectable Path/, `${name} with no Path`)
+      allowed(guard(call(name, { Path: `${plain}/.env.example` })), `${name} .env.example`)
+      allowed(guard(call(name, { Path: `${plain}/src/app.mjs` })), `${name} a source file`)
+    }
+    ok('write_file and edit_file are denied on a secret, a lockfile and .flow/managed, and on a call with no Path, and allowed on a template and a source file')
+
+    for (const line of ['cargo publish', 'npm publish --access public', 'cargo publish --dry-run && cargo publish']) {
+      denied(guard(call('run_command', { CommandLine: line })), /cannot take back.*publication from a session is blocked/s, line)
+    }
+    allowed(guard(call('run_command', { CommandLine: 'cargo publish --dry-run' })), 'a dry run')
+    ok('registry publication is a deny on agy, not an ask, and a dry run runs')
+
+    denied(guard(call('run_command', { CommandLine: 'git push --force origin main' })), /no bare force-push/, 'force-push')
+    denied(guard(call('run_command', { CommandLine: 'git commit --no-verify -m x' })), /no --no-verify/, '--no-verify')
+    denied(guard(call('run_command', { CommandLine: 'git commit -m "x\n\nCo-Authored-By: X"' })), /no commit trailers/, 'a trailer')
+    denied(guard(call('run_command', { CommandLine: 'gh issue create --title x' })), /^no-backlog policy \(flow\)/, 'gh issue create')
+    allowed(guard(call('run_command', { CommandLine: 'FLOW_SANCTION=prep gh issue create --title x' })), 'sanctioned gh issue create')
+    allowed(guard(call('run_command', { CommandLine: 'git push --force-with-lease && git log -1' })), 'a lease push')
+    ok('run_command gets the git rules and the backlog rule, with their sanctions')
+  }
+
+  section('unreadable calls and internal errors are denies, never {} and never empty')
+  {
+    for (const body of ['', '{', 'null', '[]', '"text"', '7', '{}', '{"toolCall":{}}', '{"toolCall":{"name":""}}']) {
+      denied(guard(body), /could not be read/, `unreadable ${JSON.stringify(body)}`)
+      denied(child(body), /could not be read/, `child unreadable ${JSON.stringify(body)}`)
+    }
+    denied(guard(call('run_command', { CommandLine: 42 })), /without an inspectable CommandLine/, 'a CommandLine that is not a string')
+    allowed(guard({ ...call('read_file', {}), toolCall: { id: 'x', name: 'read_file' } }), 'a call with no args')
+
+    const broken = (file, text) => {
+      const copy = join(tmp, `broken-${file.replace(/\W/g, '-')}`)
+      for (const dir of ['hooks', 'lib']) cpSync(join(ROOT, dir), join(copy, dir), { recursive: true })
+      writeFileSync(join(copy, file), text)
+      return join(copy, 'hooks', 'scripts', 'agy-guard.mjs')
+    }
+    const policy = broken('lib/child-policy.mjs', 'throw new Error("smoke boom in child-policy")\n')
+    denied(guard(call('invoke_subagent', {}), { script: policy, thread: CHILD_THREAD }), /^flow: agy-guard could not check this call \(smoke boom in child-policy\), so it is denied\.$/, 'a child policy that throws')
+    allowed(guard(call('read_file', {}), { script: policy }), 'an ordinary call never loads the broken policy')
+    const wire = broken('hooks/scripts/wire.mjs', 'export const x = ;\n')
+    denied(guard(call('read_file', {}), { script: wire }), /^flow: agy-guard could not check this call \(.+\), so it is denied\.$/, 'a wire.mjs that fails to parse')
+    ok('a body it cannot read is denied, in a child or not, and a policy or wire module that fails to load is a deny naming the error')
+  }
+
+  section('an ordinary call loads no policy')
+  {
+    const tracer = join(tmp, 'trace.mjs')
+    writeFileSync(tracer, `import fs from 'node:fs'
+import { registerHooks } from 'node:module'
+const resolved = []
+registerHooks({ resolve(specifier, context, next) { const found = next(specifier, context); resolved.push(found.url); return found } })
+process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.stringify({ resolved, builtins: process.moduleLoadList })) })
+`)
+    const traced = (input, thread) => {
+      const out = join(tmp, `trace-${checks}-${Math.random().toString(36).slice(2)}.json`)
+      const stdout = guard(input, { thread, nodeArgs: ['--import', pathToFileURL(tracer).href], extra: { GUARD_TRACE: out } })
+      return { stdout, ...JSON.parse(readFileSync(out, 'utf8')) }
+    }
+    const POLICY = /\/lib\/(child-policy|hook-policy|git-policy|gh-exec)\.mjs$/
+    for (const name of ['read_file', 'view_file', 'invoke_subagent', 'mcp_other_tool']) {
+      const { stdout, resolved, builtins } = traced(call(name, { Path: '/x' }))
+      allowed(stdout, name)
+      assert.deepEqual(resolved.filter((url) => POLICY.test(url)), [], `${name} loaded a policy module`)
+      assert.ok(!builtins.some((entry) => /child_process|crypto/.test(entry)), `${name} loaded node:child_process or node:crypto`)
+    }
+    const { resolved } = traced(call('invoke_subagent', {}), CHILD_THREAD)
+    assert.ok(resolved.some((url) => url.endsWith('/lib/child-policy.mjs')), 'the tracer saw no policy load in a child, so it proves nothing')
+    ok('outside a child, a call that is none of run_command, write_file, edit_file and T3\'s two tools loads no policy module, node:child_process or node:crypto')
+  }
+
+  section('the root hooks.json, as agy runs it')
+  {
+    const hooks = JSON.parse(readFileSync(join(ROOT, 'hooks.json'), 'utf8'))
+    assert.deepEqual(hooks, {
+      'flow-session': { SessionStart: [{ type: 'command', command: 'node ./hooks/scripts/inject-charter.mjs session antigravity', timeout: 5 }] },
+      'flow-guard': { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'node ./hooks/scripts/agy-guard.mjs', timeout: 10 }] }] },
+    })
+    // agy runs a command through `sh -c` in the folder holding hooks.json, with PLUGIN_ROOT set.
+    const sh = (command, input, thread) => {
+      const childEnv = { ...env, PLUGIN_ROOT: ROOT }
+      if (thread !== undefined) childEnv.T3CODE_THREAD_ID = thread
+      const run = spawnSync('sh', ['-c', command], { cwd: ROOT, input, encoding: 'utf8', env: childEnv })
+      assert.equal(run.status, 0, `${command}: ${run.stderr}`)
+      return run.stdout
+    }
+    const charter = readFileSync(join(ROOT, 'charter', 'charter.md'), 'utf8')
+    const session = JSON.parse(sh(hooks['flow-session'].SessionStart[0].command, JSON.stringify({ ...BASE, hookEventName: 'SessionStart' })))
+    assert.equal(session.injectSteps[0].systemMessage.systemMessage, charter)
+    const delegated = JSON.parse(sh(hooks['flow-session'].SessionStart[0].command, '{}', CHILD_THREAD)).injectSteps[0].systemMessage.systemMessage
+    assert.ok(delegated.startsWith('<flow-charter scope="seat">') && delegated.length < charter.length)
+    const pre = hooks['flow-guard'].PreToolUse[0].hooks[0].command
+    allowed(sh(pre, JSON.stringify(call('read_file', {}))), 'the registered PreToolUse command')
+    denied(sh(pre, JSON.stringify(call('invoke_subagent', {})), CHILD_THREAD), /no spawns/, 'the registered PreToolUse command in a child')
+    for (const file of ['hooks/scripts/inject-charter.mjs', 'hooks/scripts/agy-guard.mjs', '.antigravity-plugin/plugin.json']) assert.ok(existsSync(join(ROOT, file)), file)
+    ok('hooks.json registers inject-charter on SessionStart and agy-guard on PreToolUse matcher "*", and both run from the plugin folder through sh -c')
+  }
+} finally {
+  rmSync(tmp, { recursive: true, force: true })
+}
+
+console.log(`\nagy guard: ALL PASS (${checks} checks)`)
