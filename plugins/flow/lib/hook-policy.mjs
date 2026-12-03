@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { absolutePathEnv, resolveBin } from './gh-exec.mjs'
+import { parseRemote } from './remote-identity.mjs'
 
 const SECRET = /(^|\/)\.env(\.[A-Za-z0-9_-]+)*$/
 const SECRET_EXEMPT = /\.(example|sample|template|dist|defaults?)$/
@@ -79,13 +80,15 @@ const PLACEHOLDER = /\0(\d+)\0/g
 // eval, or env given -S or --split-string with a literal, after its other options. An option may
 // take a value (a shell's `-o errexit`, `+o posix`, `-O extglob`, `-euo pipefail`; env's `-u NAME`,
 // `-C dir`). A value never starts with `-`, so a run of options reads one way only and a long run
-// of them cannot make the match backtrack.
+// of them cannot make the match backtrack. START is where a command word stands: at the head of
+// the segment, after a space, or right after a subshell's `(`, as in `(bash -c "gh pr merge 12")`.
+const START = String.raw`(?:^|[\s(])`
 const SHELL_OPTION = String.raw`\s+(?:[-+][A-Za-z]*[oO]\s+[A-Za-z][\w-]*|[-+]-?[A-Za-z][\w-]*)`
 const ENV_OPTION = String.raw`\s+(?:(?:-[uC]|--unset|--chdir)\s+[^-\s]\S*|-\S*)`
 const RUNS_TEXT = new RegExp([
-  String.raw`(?:^|\s)(?:\S*\/)?(?:sh|bash|zsh|ksh|dash)(?:${SHELL_OPTION})*?(?:\s+-[A-Za-z]*c[A-Za-z]*(?:\s|$)|\s*\0)`,
-  String.raw`(?:^|\s)eval(?:\s|$)`,
-  String.raw`(?:^|\s)(?:\S*\/)?env(?:${ENV_OPTION})*?\s+(?:-[A-Za-z]*S|--split-string=?)\s*\0`,
+  String.raw`${START}(?:\S*\/)?(?:sh|bash|zsh|ksh|dash)(?:${SHELL_OPTION})*?(?:\s+-[A-Za-z]*c[A-Za-z]*(?:\s|$)|\s*\0)`,
+  String.raw`${START}eval(?:\s|$)`,
+  String.raw`${START}(?:\S*\/)?env(?:${ENV_OPTION})*?\s+(?:-[A-Za-z]*S|--split-string=?)\s*\0`,
 ].join('|'))
 const NESTING = 4
 
@@ -165,30 +168,48 @@ export function publishReason(command) {
 // number, a SHA and any `--accept-flake <check>:<test>` values, so it has none: a check name with
 // a space in it is quoted, and the bare reading blanks quoted text. The REST path and the GraphQL
 // mutation are nearly always quoted, so those two read the segment's open text once its bare text
-// is a `gh api` call.
+// is a `gh api` call. gh takes -R or --repo with its value anywhere, so `gh pr -R o/r merge` is a
+// merge too; a quoted value is blank in the bare text, so the value is optional there.
 //
 // T3 gives an agent its own merge, the pull_request_merge tool, which no shell rule sees. The
 // adapter that reads tool names asks mergeToolDenialFor about that call, and the answer is the
 // same denial.
-const GH = String.raw`(?:^|\s)(?:\S*/)?gh\s+(?:\S+\s+)*?`
-const PR_MERGE = new RegExp(`${GH}pr\\s+merge(?:\\s|$)`)
+//
+// The marker is read from the session's directory, so a merge that names another repository would
+// be judged by the wrong checkout: `gh pr merge -R o/r` from an unmanaged directory merges in a
+// managed o/r. A merge that names its repository is therefore denied unless the name is the
+// origin of the session's directory, owner and repository compared without case, and a host too
+// when the name carries one. A directory with no origin that reads as a repository cannot vouch
+// for any name. The names read are T3's `repository` argument, the value of -R or --repo on a
+// `gh pr merge`, and a pull request URL given to it. Not read: GH_REPO, which the environment can
+// set where no command shows it, and the path of a `gh api` call, where a GET is a read.
+const GH = String.raw`${START}(?:\S*/)?gh\s+(?:\S+\s+)*?`
+const REPO_FLAG = String.raw`(?:-R|--repo)(?:=\S*)?\s+(?:[^-\s]\S*\s+)?`
+const PR_MERGE = new RegExp(`${GH}pr\\s+(?:${REPO_FLAG})*merge(?=[\\s)]|$)`)
 const GH_API = new RegExp(`${GH}api(?:\\s|$)`)
 const REST_MERGE = /\/merges?\b/
 const GRAPHQL_MERGE = /\bmergePullRequest\b/
+const REPO_VALUE = /(?:^|\s)(?:-R|--repo)(?:=|\s+)(\S+)/g
+const PR_URL = /\bhttps?:\/\/([^/\s]+\/[^/\s]+\/[^/\s]+)\/pull\/\d+/g
 
 function mergeShapes(command) {
   const found = new Set()
-  for (const { bare, open } of segments(command)) {
-    if (PR_MERGE.test(bare)) found.add('it runs `gh pr merge`')
+  const targets = []
+  for (const { bare, open, held, unquote } of segments(command)) {
+    if (PR_MERGE.test(bare)) {
+      found.add('it runs `gh pr merge`')
+      for (const [, value] of held.matchAll(REPO_VALUE)) targets.push(unquote(value))
+      for (const [, repository] of open.matchAll(PR_URL)) targets.push(repository)
+    }
     if (!GH_API.test(bare)) continue
     if (REST_MERGE.test(open)) found.add('it calls a GitHub merge endpoint through `gh api`')
     if (GRAPHQL_MERGE.test(open)) found.add('it sends a mergePullRequest GraphQL mutation')
   }
-  return [...found]
+  return { shapes: [...found], targets }
 }
 
 /** Whether mergeDenialFor would ask about this command's repository. An adapter with no directory to ask about uses it. */
-export const looksLikeMerge = (command) => mergeShapes(command).length > 0
+export const looksLikeMerge = (command) => mergeShapes(command).shapes.length > 0
 
 const EXECUTOR = join(dirname(dirname(fileURLToPath(import.meta.url))), 'scripts', 'land-merge.mjs')
 
@@ -215,6 +236,40 @@ function isManagedRepo(cwd) {
 
 const sessionDir = (cwd) => (typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd())
 
+// The origin of a directory as {host, owner, repo}, or null when git, the remote or its URL does
+// not read. Read with the git and the PATH isManagedRepo uses, for the same reason.
+function originOf(cwd) {
+  const env = absolutePathEnv(process.env)
+  const git = resolveBin('git', env)
+  if (!git) return null
+  try {
+    const shape = parseRemote(execFileSync(git, ['-C', cwd, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 2000, env, stdio: ['ignore', 'pipe', 'ignore'] }))
+    return shape.problem === undefined ? shape : null
+  } catch {
+    return null
+  }
+}
+
+// A merge target as written, `[host/]owner/repo` with an optional scheme and `.git`, against an origin.
+function namesOrigin(target, origin) {
+  if (origin === null || typeof target !== 'string') return false
+  const parts = target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\.git$/, '').toLowerCase().split('/')
+  if (parts.length < 2 || parts.length > 3) return false
+  const [repo, owner, host = origin.host.toLowerCase()] = parts.reverse()
+  return repo === origin.repo.toLowerCase() && owner === origin.owner.toLowerCase() && host === origin.host.toLowerCase()
+}
+
+function elsewhereDenial(targets, cwd) {
+  if (targets.length === 0) return null
+  const origin = originOf(cwd)
+  const away = targets.find((target) => !namesOrigin(target, origin))
+  if (away === undefined) return null
+  const named = typeof away === 'string' ? `the repository ${JSON.stringify(away.slice(0, 120))}` : 'a repository that cannot be read'
+  const here = origin === null ? 'this session\'s directory has no origin remote that reads as a repository' : `this session's directory is a checkout of ${origin.owner}/${origin.repo}`
+  return `flow: this merge names ${named}, and ${here}. flow reads a repository's .flow/managed marker from that repository's own checkout, ` +
+    'so it can only check a merge from there. Run the merge from a session in a checkout of the repository it names.'
+}
+
 const managedMergeDenial = (shapes) =>
   `flow: this looks like a pull request merge (${shapes.join('; ')}), and this repository opts into flow's ` +
     'merge guardrail with a committed .flow/managed file. Merges here run through the executor: ' +
@@ -237,18 +292,22 @@ const managedMergeDenial = (shapes) =>
  */
 export function mergeDenialFor({ command, cwd }) {
   if (typeof command !== 'string') return null
-  const shapes = mergeShapes(command)
+  const { shapes, targets } = mergeShapes(command)
   if (shapes.length === 0) return null
-  return isManagedRepo(sessionDir(cwd)) ? managedMergeDenial(shapes) : null
+  const dir = sessionDir(cwd)
+  return elsewhereDenial(targets, dir) ?? (isManagedRepo(dir) ? managedMergeDenial(shapes) : null)
 }
 
 /**
  * The reason a call to T3's pull_request_merge tool must not run, or null. The caller has already
- * read the tool's name; `cwd` is the session's directory as the hook reported it.
+ * read the tool's name; `cwd` is the session's directory as the hook reported it, and
+ * `repository` is the call's own argument of that name.
  *
- * @param {{ cwd?: unknown }} call
+ * @param {{ cwd?: unknown, repository?: unknown }} call
  * @returns {string | null}
  */
-export function mergeToolDenialFor({ cwd }) {
-  return isManagedRepo(sessionDir(cwd)) ? managedMergeDenial(['it calls T3\'s `pull_request_merge` tool']) : null
+export function mergeToolDenialFor({ cwd, repository }) {
+  const dir = sessionDir(cwd)
+  const named = repository === undefined || repository === null || repository === '' ? [] : [repository]
+  return elsewhereDenial(named, dir) ?? (isManagedRepo(dir) ? managedMergeDenial(['it calls T3\'s `pull_request_merge` tool']) : null)
 }

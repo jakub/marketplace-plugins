@@ -29,11 +29,12 @@ const env = {
   GIT_AUTHOR_NAME: 'flow smoke', GIT_AUTHOR_EMAIL: 'smoke@example.invalid',
   GIT_COMMITTER_NAME: 'flow smoke', GIT_COMMITTER_EMAIL: 'smoke@example.invalid',
 }
-const repo = (name, { marker = false, commit = true, dropMarker = false, untracked = false } = {}) => {
+const repo = (name, { marker = false, commit = true, dropMarker = false, untracked = false, origin = null } = {}) => {
   const dir = join(tmp, name)
   const git = (...args) => execFileSync('git', ['-C', dir, ...args], { env, stdio: 'ignore' })
   mkdirSync(join(dir, 'src'), { recursive: true })
   git('init', '-q', '-b', 'main')
+  if (origin !== null) git('remote', 'add', 'origin', origin)
   if (marker || untracked) {
     mkdirSync(join(dir, '.flow'))
     writeFileSync(join(dir, '.flow', 'managed'), 'flow manages merges here\n')
@@ -45,8 +46,9 @@ const repo = (name, { marker = false, commit = true, dropMarker = false, untrack
   if (dropMarker) rmSync(join(dir, '.flow', 'managed'))
   return dir
 }
-const managed = repo('managed', { marker: true })
-const plain = repo('plain')
+const managed = repo('managed', { marker: true, origin: 'https://github.com/jakub/x.git' })
+const plain = repo('plain', { origin: 'git@github.com:someone/x.git' })
+const rootless = repo('rootless')                                  // no origin: it can vouch for no merge target
 const dropped = repo('dropped', { marker: true, dropMarker: true }) // committed, then deleted: still managed
 const untracked = repo('untracked', { untracked: true })           // never committed: not managed
 const unborn = repo('unborn', { commit: false })                   // the probe cannot read HEAD: fails closed
@@ -146,7 +148,23 @@ for (const [name, command] of [
   ['a merge in a heredoc on a shell\'s stdin', "bash -s <<'S'\ngh pr merge 12\nS"],
   ['a merge in a bash -c string after valued options', 'bash -euo pipefail -c "gh pr merge 12 --squash"'],
   ['a merge handed to env -S', 'env -S "gh pr merge 12"'],
+  ['-R between pr and merge', 'gh pr -R jakub/x merge 12'],
+  ['--repo between pr and merge', 'gh pr --repo jakub/x merge 12 --squash'],
+  ['-R=<repo> between pr and merge', 'gh pr -R=jakub/x merge 12'],
+  ['--repo=<repo> between pr and merge', 'gh pr --repo=jakub/x merge 12'],
+  ['a quoted -R value between pr and merge', 'gh pr -R "jakub/x" merge 12 --squash'],
+  ['-R before pr and --repo after it', 'gh -R jakub/x pr --repo jakub/x merge'],
+  ['a merge in a subshell', '(gh pr merge 12)'],
+  ['a bare merge in a subshell', '(gh pr merge)'],
+  ['a merge after a cd in a subshell', '(cd /tmp && gh pr merge 12)'],
+  ['a shell string in a subshell', '(bash -c "gh pr merge 12")'],
+  ['env -S in a subshell', '(env -S "gh pr merge 12")'],
+  ['eval in a subshell', '(eval "gh pr merge 12")'],
+  ['a merge in a command substitution', 'out=$(gh pr merge 12 --squash)'],
+  ['a merge behind a += assignment', 'FOO+=x gh pr merge 12'],
 ]) answers('deny', command, name)
+deniesWith('gh pr -R jakub/x merge 12', EXECUTOR, 'a merge that names this checkout\'s own origin gets the managed denial')
+deniesWith('(gh pr merge 12)', EXECUTOR, 'and so does a merge in a subshell')
 answers('deny', `cargo publish && ${MERGE}`, 'a publish beside a merge is denied, never asked')
 answers('deny', MERGE, 'a subdirectory is still the repo', { cwd: join(managed, 'src') })
 answers('deny', MERGE, 'a committed marker deleted from the worktree still counts', { cwd: dropped })
@@ -191,12 +209,59 @@ for (const [name, command] of [
   ['prose inside a shell string', `bash -c "git commit -m 'gh pr merge once green'"`],
   ['reading the pull request', 'gh pr view 12 --json state,mergeCommit'],
   ['a local merge', 'git merge --ff-only origin/main'],
+  ['the executor in a subshell', `(node ${EXECUTOR} 12 ${SHA})`],
+  ['the executor in a shell string in a subshell', `(bash -c "node ${EXECUTOR} 12 ${SHA}")`],
+  ['the executor behind a += assignment', `FOO+=x node ${EXECUTOR} 12 ${SHA}`],
+  ['a read with -R between pr and its verb', 'gh pr -R jakub/x view 12'],
+  ['a list that searches for the word merge', 'gh pr --repo jakub/x list --search merge'],
+  ['a read in a subshell', '(gh pr view 12 --json mergeable)'],
 ]) answers('pass', command, name)
 
 console.log('\nin a repo without a committed marker, flow gates no merges')
 answers('pass', MERGE, 'a plain merge', { cwd: plain })
 answers('pass', 'gh api repos/someone/x/pulls/12/merge -X PUT', 'the REST endpoint', { cwd: plain })
 answers('pass', MERGE, 'an untracked marker opts nothing in', { cwd: untracked })
+
+console.log('\na merge that names a repository is judged only from that repository\'s checkout')
+const ELSEWHERE = 'so it can only check a merge from there. Run the merge from a session in a checkout of the repository it names.'
+for (const [name, command] of [
+  ['-R after merge', 'gh pr merge 12 -R jakub/x'],
+  ['-R between pr and merge', 'gh pr -R jakub/x merge 12 --squash'],
+  ['-R before pr', 'gh -R jakub/x pr merge 12'],
+  ['--repo=<repo>', 'gh pr merge --repo=jakub/x 12'],
+  ['-R=<repo>', 'gh pr merge -R=jakub/x 12'],
+  ['a quoted -R value', 'gh pr merge 12 -R "jakub/x"'],
+  ['a -R value from a variable', 'gh pr merge 12 -R "$REPO"'],
+  ['a host-qualified -R on another host', 'gh pr merge 12 -R github.example.com/someone/x'],
+  ['a pull request URL', 'gh pr merge https://github.com/jakub/x/pull/12 --squash'],
+  ['a quoted pull request URL', 'gh pr merge "https://github.com/jakub/x/pull/12"'],
+  ['-R in a shell string', 'bash -c "gh pr merge 12 -R jakub/x"'],
+  ['-R in a subshell', '(cd /tmp && gh pr merge 12 -R jakub/x)'],
+  ['one target of two', 'gh pr merge 12 -R someone/x && gh pr merge 13 -R jakub/x'],
+]) {
+  answers('deny', command, `${name}, from a plain checkout of another repository`, { cwd: plain })
+  deniesWith(command, ELSEWHERE, `${name}: the denial says to merge from the target's checkout`, { cwd: plain })
+}
+deniesWith('gh pr merge 12 -R jakub/x', 'this merge names the repository "jakub/x", and this session\'s directory is a checkout of someone/x.', 'the denial names the target and this checkout\'s origin', { cwd: plain })
+deniesWith('gh pr merge 12 -R someone/else', ELSEWHERE, 'a managed checkout does not vouch for another repository either', { cwd: managed })
+for (const [host, script] of HOSTS) {
+  const reason = run(script, 'gh pr merge 12 -R someone/else', { cwd: managed })?.permissionDecisionReason ?? ''
+  check(`and that denial is not the managed one (${host})`, reason !== '' && !reason.includes(EXECUTOR), reason)
+}
+for (const cwd of [rootless, join(tmp, 'nowhere')]) {
+  deniesWith('gh pr merge 12 -R jakub/x', 'this session\'s directory has no origin remote that reads as a repository', `a directory with no origin vouches for no target (${cwd.slice(tmp.length + 1)})`, { cwd })
+}
+for (const [name, command] of [
+  ['its own origin', 'gh pr merge 12 -R someone/x'],
+  ['its own origin in another case', 'gh pr -R Someone/X merge 12'],
+  ['its own origin with the host', 'gh pr merge 12 --repo github.com/someone/x'],
+  ['its own origin as a pull request URL', 'gh pr merge https://github.com/someone/x/pull/12 --squash'],
+  ['no repository', 'gh pr merge 12 --squash'],
+  ['another repository on a read', 'gh pr view 12 -R jakub/x'],
+]) answers('pass', command, `a plain checkout merging with ${name}`, { cwd: plain })
+answers('pass', MERGE, 'a plain checkout with no origin and a merge that names no repository', { cwd: rootless })
+answers('deny', 'gh pr merge 12 -R JAKUB/x', 'a managed checkout named in another case is still managed')
+deniesWith('gh pr merge 12 -R JAKUB/x', EXECUTOR, 'and gets the managed denial')
 
 rmSync(tmp, { recursive: true, force: true })
 console.log(bad === 0 ? '\npublish-guard: ALL PASS' : `\npublish-guard: ${bad} FAILURE(S)`)

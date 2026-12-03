@@ -16,7 +16,7 @@
 //     Codex from the session index the prompt hook wrote.
 //   - In every other session, delegateTaskProblem on T3's delegate_task.
 //   - In every other session, mergeToolDenialFor on T3's pull_request_merge, with the
-//     repository taken from the call's cwd.
+//     directory taken from the call's cwd and the target from its `repository` argument.
 //   - In every other session, acpCallProblem on a Bash command that names acp-mcp-call, T3's
 //     shell route to its tools, which would carry either tool past the two rules above.
 // A child's delegate_task or pull_request_merge is off its MCP allowlist and its acp-mcp-call is a
@@ -42,7 +42,7 @@
 // It is never let through unbound, because the session index is what makes every later tool call
 // a child's. A marker that is not alone on line 1 binds nothing and gets no answer.
 
-import { CHILD_CONTEXT, CHILD_MARKER, bindSession, delegatedThread, promptIsMarked, refreshSession, sessionIsBound, t3Tool } from '../../lib/child-index.mjs'
+import { CHILD_CONTEXT, CHILD_MARKER, bindSession, delegatedThread, promptIsMarked, sessionIsBound, t3Tool } from '../../lib/child-index.mjs'
 import { preToolDeny, promptBlock, promptContext, readHookInput } from './wire.mjs'
 
 const [mode, host] = process.argv.slice(2)
@@ -71,7 +71,6 @@ async function pre(input) {
   const fallback = typeof command === 'string' && command.includes('acp-mcp-call')
   const stdin = host === 'codex' && readable && typeof input.tool_name === 'string' && input.tool_name.endsWith('write_stdin')
   if (!child && !parentCall && !fallback && !stdin) return
-  if (child && host === 'codex') refreshSession(input.session_id)
 
   try {
     let reason
@@ -88,7 +87,7 @@ async function pre(input) {
       reason = acpCallProblem({ host, command })
     } else if (tool === 'pull_request_merge') {
       const { mergeToolDenialFor } = await import('../../lib/hook-policy.mjs')
-      reason = mergeToolDenialFor({ cwd: input.cwd })
+      reason = mergeToolDenialFor({ cwd: input.cwd, repository: plainObject(input.tool_input) ? input.tool_input.repository : undefined })
     }
     if (!reason && stdin) reason = await stdinProblem(input)
     if (reason) answer(preToolDeny(reason))

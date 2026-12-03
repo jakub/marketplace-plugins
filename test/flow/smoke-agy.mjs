@@ -47,10 +47,11 @@ const ok = (line) => { checks += 1; console.log(`  ok: ${line}`) }
 const section = (line) => console.log(`\n${line}`)
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-function repo(name, { marker }) {
+function repo(name, { marker, origin = 'https://github.com/o/r.git' }) {
   const dir = join(tmp, name)
   mkdirSync(join(dir, '.flow'), { recursive: true })
   git(dir, 'init', '-q', '-b', 'main')
+  if (origin !== null) git(dir, 'remote', 'add', 'origin', origin)
   writeFileSync(join(dir, 'README.md'), 'smoke\n')
   if (marker) writeFileSync(join(dir, '.flow', 'managed'), 'flow manages merges here\n')
   git(dir, 'add', '.')
@@ -59,6 +60,7 @@ function repo(name, { marker }) {
 }
 const managed = repo('managed', { marker: true })
 const plain = repo('plain', { marker: false })
+const rootless = repo('rootless', { marker: false, origin: null })
 // agy starts a plugin's hooks in the plugin folder, which is never the agent's repository.
 const hookDir = join(tmp, 'plugin-dir')
 mkdirSync(hookDir)
@@ -68,6 +70,7 @@ const CHILD_THREAD = 'thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8
 const { toolCall: _call, ...BASE } = fixture.cases[0].payload
 assert.equal(BASE.hookEventName, 'PreToolUse')
 const call = (name, args, fields = {}) => ({ ...BASE, cwd: plain, workspacePaths: [plain], ...fields, toolCall: { id: 'call_1', name, args: { ...args, toolSummary: 'smoke' } } })
+const rawCall = (name, args) => ({ ...BASE, cwd: plain, workspacePaths: [plain], toolCall: { id: 'call_1', name, args } })
 
 function guard(input, { thread, script = GUARD, cwd = hookDir, nodeArgs = [], extra = {} } = {}) {
   const childEnv = { ...env, ...extra }
@@ -150,6 +153,10 @@ try {
     denied(child(call('run_command', {})), /could not be read/, 'child run_command without CommandLine')
     denied(child(call('manage_task', { Action: 'send_input', TaskId: 't' })), /could not be read/, 'child manage_task send_input without Input')
     denied(child(call('call_mcp_tool', { ServerName: 'other', ToolName: 'x', Arguments: {} })), /^flow child \(MCP resources\)/, 'child call_mcp_tool')
+    for (const args of ['send_input git push', ['send_input', 'git push\n'], 7, true]) {
+      denied(child(rawCall('manage_task', args)), /^flow child \(shell\): the command could not be read/, `child manage_task with arguments ${JSON.stringify(args)}`)
+      denied(guard(rawCall('manage_task', args)), /without an inspectable Input/, `manage_task with arguments ${JSON.stringify(args)} outside a child`)
+    }
     for (const args of [{ Action: 'list' }, { Action: 'status', TaskId: 't' }, { Action: 'kill', TaskId: 't' }, { Action: 'send_input', TaskId: 't', Input: 'y\n' }]) {
       allowed(child(call('manage_task', args)), `child manage_task ${JSON.stringify(args)}`)
     }
@@ -160,16 +167,18 @@ try {
   {
     const delegate = fixture.cases.find(({ tool }) => tool === 'mcp_t3-code_delegate_task').payload.toolCall.args
     const task = '<flow-child>\nReview the diff.'
-    const parent = (args) => guard(call('mcp_t3-code_delegate_task', { ...delegate, task, ...args }))
+    const parent = (args) => guard(call('mcp_t3-code_delegate_task', { ...delegate, task, role: 'general', ...args }))
     denied(parent({ runtimeMode: undefined }), /^flow delegate_task \(runtimeMode\)/, 'no runtimeMode')
     denied(parent({ runtimeMode: 'inherit' }), /^flow delegate_task \(runtimeMode\)/, 'inherit')
     denied(parent({ runtimeMode: 'full-access', target: { providerInstanceId: 'codex' } }), /^flow delegate_task \(full access\)/, 'full-access to codex')
     denied(parent({ runtimeMode: 'full-access' }), /^flow delegate_task \(full access\)/, 'full-access with no target')
     denied(parent({ runtimeMode: 'auto', task: 'Review the diff.' }), /^flow delegate_task \(child marker\)/, 'no marker')
     denied(parent({ runtimeMode: 'auto', role: 'reviewer' }), /^flow delegate_task \(role\)/, 'a role')
-    allowed(parent({ runtimeMode: 'auto' }), 'auto with the marker')
+    denied(parent({ runtimeMode: 'auto', role: undefined }), /^flow delegate_task \(role\): .*Pass role "general"/, 'no role')
+    assert.equal(delegate.role, undefined, 'the live delegate_task payload now names a role, so the no-role case above proves nothing')
+    allowed(parent({ runtimeMode: 'auto' }), 'auto with role general and the marker')
     allowed(parent({ runtimeMode: 'full-access', target: { providerInstanceId: 'antigravity' } }), 'full-access to antigravity')
-    ok('outside a child, delegate_task is denied without runtimeMode, with inherit, with full-access to anything but antigravity, without the marker on line 1 or with a role, and allowed otherwise')
+    ok('outside a child, delegate_task is denied without runtimeMode, with inherit, with full-access to anything but antigravity, without the marker on line 1, or with no role or one other than general, and allowed otherwise')
   }
 
   section('a parent\'s call_mcp_tool cannot carry T3\'s two guarded tools')
@@ -185,11 +194,26 @@ try {
       const reason = denied(guard(call('call_mcp_tool', args, { cwd: plain })), /^flow: `call_mcp_tool` would run T3's /, `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
       assert.ok(reason.includes(`T3's ${tool} `) && reason.includes(`\`mcp_t3-code_${tool}\``), `the denial does not name mcp_t3-code_${tool}`)
     }
+    for (const [args, tool] of [
+      [{ ServerName: 't3-code', Name: 'delegate_task', Arguments: delegate }, 'delegate_task'],
+      [{ Server: 't3-code', Tool: 'pull_request_merge' }, 'pull_request_merge'],
+      [{ target: { server: 't3-code', name: 'delegate_task' }, input: delegate }, 'delegate_task'],
+      [{ name: 'mcp_t3-code_delegate_task' }, 'delegate_task'],
+      [{ ServerName: 'T3-Code', ToolName: 'delegate_task' }, 'delegate_task'],
+      [{ ServerName: 'other', ToolName: 'mcp_t3-code_pull_request_merge' }, 'pull_request_merge'],
+      [{ ServerName: 'other', ToolName: 'x', Arguments: { via: 't3-code', call: 'delegate_task' } }, 'delegate_task'],
+    ]) {
+      const reason = denied(guard(call('call_mcp_tool', args)), /^flow: `call_mcp_tool` would run T3's /, `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
+      assert.ok(reason.includes(`\`mcp_t3-code_${tool}\``), `the denial does not name mcp_t3-code_${tool}`)
+    }
+    for (const args of ['delegate_task', ['t3-code', 'delegate_task'], 7, true]) {
+      denied(guard(rawCall('call_mcp_tool', args)), /^flow: this `call_mcp_tool` call's arguments could not be read/, `call_mcp_tool with arguments ${JSON.stringify(args)}`)
+    }
     for (const args of [
       { ServerName: 't3-code', ToolName: 'read_issue', Arguments: { number: 57 } }, { ServerName: 'github', ToolName: 'pull_request_merge', Arguments: {} },
-      { ServerName: 'context7', ToolName: 'query-docs', Arguments: {} }, {},
+      { ServerName: 'context7', ToolName: 'query-docs', Arguments: { query: 'how does delegate_task set runtimeMode' } }, { ServerName: 'context7', ToolName: 'query-docs', Arguments: {} }, {},
     ]) allowed(guard(call('call_mcp_tool', args)), `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
-    ok('outside a child, call_mcp_tool aimed at T3\'s delegate_task or pull_request_merge is denied under any of its argument names, with a reason naming the mcp_t3-code_ tool, and every other call_mcp_tool runs')
+    ok('outside a child, call_mcp_tool is denied when its arguments name T3\'s delegate_task or pull_request_merge under any key, or are no object, with a reason naming the mcp_t3-code_ tool; a call that names another server under a known key and T3 nowhere runs, and so does one that names neither tool')
   }
 
   section('merges read the payload\'s directory, never the hook\'s')
@@ -200,12 +224,27 @@ try {
     allowed(merge({ cwd: plain, workspacePaths: [plain] }, managed), 'merge tool in a plain repo, hook started in a managed one')
     denied(merge({ cwd: undefined, workspacePaths: [managed] }, plain), /land-merge\.mjs/, 'merge tool with only workspacePaths')
     denied(merge({ cwd: undefined, workspacePaths: undefined }, managed), /named no working directory/, 'merge tool with no directory')
-    denied(merge({ cwd: join(tmp, 'nowhere') }, plain), /land-merge\.mjs/, 'merge tool in a directory git cannot read')
+    denied(merge({ cwd: join(tmp, 'nowhere') }, plain), /has no origin remote that reads as a repository/, 'merge tool that names a repository, in a directory git cannot read')
+    const aimed = (repository, dir) => guard(call('mcp_t3-code_pull_request_merge', { expectedHeadSha: SHA, number: 12, repository }, { cwd: dir, workspacePaths: [dir] }))
+    const ELSEWHERE = /^flow: this merge names the repository "(?:github\.com\/)?someone\/else", and this session's directory is a checkout of o\/r\. .*from a session in a checkout of the repository it names\.$/
+    denied(aimed('someone/else', plain), ELSEWHERE, 'merge tool that names another repository, from a plain checkout')
+    assert.ok(!denied(aimed('someone/else', managed), ELSEWHERE, 'merge tool that names another repository, from a managed checkout').includes('land-merge.mjs'))
+    denied(aimed('o/r', rootless), /has no origin remote that reads as a repository/, 'merge tool that names a repository, from a checkout with no origin')
+    denied(aimed(7, plain), /names a repository that cannot be read/, 'merge tool whose repository is no string')
+    allowed(aimed('O/R', plain), 'merge tool that names its own origin in another case, in a plain repo')
+    allowed(aimed(undefined, rootless), 'merge tool that names no repository, in a plain repo with no origin')
+    denied(aimed(undefined, managed), /land-merge\.mjs/, 'merge tool that names no repository, in a managed repo')
 
     const shell = (CommandLine, dir) => guard(call('run_command', { CommandLine }, { cwd: dir, workspacePaths: [dir] }), { cwd: dir === managed ? plain : managed })
     denied(shell('gh pr merge 12 --squash', managed), /it runs `gh pr merge`.*land-merge\.mjs/s, 'gh pr merge in a managed repo')
     denied(shell(`gh api -X PUT repos/o/r/pulls/12/merge`, managed), /land-merge\.mjs/, 'gh api merge in a managed repo')
     allowed(shell('gh pr merge 12 --squash', plain), 'gh pr merge in a plain repo, hook started in a managed one')
+    denied(shell('gh pr -R o/r merge 12', managed), /it runs `gh pr merge`.*land-merge\.mjs/s, 'gh pr -R <origin> merge in a managed repo')
+    denied(shell('(bash -c "gh pr merge 12")', managed), /land-merge\.mjs/, 'a merge in a shell string in a subshell, in a managed repo')
+    for (const line of ['gh pr merge 12 -R someone/else', 'gh pr --repo someone/else merge 12', 'gh pr merge https://github.com/someone/else/pull/12']) {
+      for (const dir of [plain, managed]) denied(shell(line, dir), ELSEWHERE, `${line} from ${dir === plain ? 'a plain' : 'a managed'} checkout`)
+    }
+    allowed(shell('gh pr merge 12 -R o/r', plain), 'gh pr merge -R <origin> in a plain repo')
     for (const line of [`node "${EXECUTOR}" 12 ${SHA}`, `node ${EXECUTOR} 12 ${SHA} --reviewed ${SHA} --accept-flake 'ci / unit:flaky test'`, `node plugins/flow/scripts/land-merge.mjs 12 ${SHA}`]) {
       allowed(shell(line, managed), `the executor: ${line}`)
     }
@@ -213,10 +252,11 @@ try {
     for (const line of ['ls', 'git status && gh pr view 3', 'git push --force-with-lease', `node "${EXECUTOR}" 12 ${SHA}`]) allowed(nowhere(line), `run_command with no directory: ${line}`)
     allowed(nowhere('ls', CHILD_THREAD), 'a child\'s run_command with no directory')
     denied(nowhere('gh pr merge 12 --squash'), /named no working directory/, 'gh pr merge with no directory')
+    denied(nowhere('gh pr merge 12 -R o/r'), /named no working directory/, 'gh pr merge -R with no directory')
     denied(nowhere('gh api -X PUT repos/o/r/pulls/12/merge'), /named no working directory/, 'gh api merge with no directory')
     denied(nowhere('git push --force origin main'), /no bare force-push/, 'a force-push with no directory')
     denied(nowhere('cargo publish'), /cannot take back/, 'a publish with no directory')
-    ok('pull_request_merge and gh merges are denied by the payload\'s cwd (or workspacePaths[0]) where .flow/managed is committed, naming scripts/land-merge.mjs, whatever directory the hook started in; the executor\'s own command lines run; with no directory a merge is denied and every other command gets its usual answer')
+    ok('pull_request_merge and gh merges are denied by the payload\'s cwd (or workspacePaths[0]) where .flow/managed is committed, naming scripts/land-merge.mjs, whatever directory the hook started in; a merge that names a repository other than that directory\'s origin is denied wherever it runs; the executor\'s own command lines run; with no directory a merge is denied and every other command gets its usual answer')
   }
 
   section('protected files, publication, git and backlog on agy\'s tool names')

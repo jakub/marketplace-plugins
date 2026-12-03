@@ -62,7 +62,7 @@ async function decide(input) {
   } else if (tool === 'pull_request_merge') {
     if (cwd === null) return NO_DIRECTORY
     const { mergeToolDenialFor } = await import('../../lib/hook-policy.mjs')
-    return mergeToolDenialFor({ cwd })
+    return mergeToolDenialFor({ cwd, repository: plainObject(toolInput) ? toolInput.repository : undefined })
   } else if (toolName === MCP_CALL) {
     const { mcpCallProblem } = await import('../../lib/child-policy.mjs')
     return mcpCallProblem(toolInput)

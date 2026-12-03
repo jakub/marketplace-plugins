@@ -118,10 +118,14 @@ function roles(host) {
 }
 
 const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { env, stdio: 'ignore' })
-function repo(name, { marker = false, untracked = false, dropMarker = false } = {}) {
+// Every repository is a checkout of the one the live pull_request_merge payload names, unless a
+// case asks for another origin or for none.
+const ORIGIN = 'https://github.com/flowprobe57/none.git'
+function repo(name, { marker = false, untracked = false, dropMarker = false, origin = ORIGIN } = {}) {
   const dir = join(tmp, name)
   mkdirSync(join(dir, 'src'), { recursive: true })
   git(dir, 'init', '-q', '-b', 'main')
+  if (origin !== null) git(dir, 'remote', 'add', 'origin', origin)
   if (marker || untracked) {
     mkdirSync(join(dir, '.flow'))
     writeFileSync(join(dir, '.flow', 'managed'), 'flow manages merges here\n')
@@ -145,8 +149,11 @@ const SPAWNS = {
   codex: [
     'spawn_agent', 'collaborationspawn_agent', 'collaborationsend_input', 'multi_agent.spawn_agent', 'spawn_agents_on_csv', 'send_input', 'resume_agent', 'wait_agent',
     'close_agent', 'collaborationspawn_agents_on_csv', 'collaborationresume_agent', 'collaborationwait_agent', 'collaborationclose_agent',
+    'followup_task', 'send_message', 'multi_agent.send_input', 'multi_agent.spawn_agents_on_csv', 'functions.wait_agent', 'functions.followup_task', 'agents.resume_agent',
+    'multi_agent__close_agent', 'agents__send_message', 'collaborationfollowup_task',
   ],
 }
+const BACKGROUND = { claude: ['Monitor'], codex: [] }
 const QUESTIONS = { claude: ['AskUserQuestion'], codex: ['request_user_input', 'request_user_input_async'] }
 const RESOURCES = {
   claude: ['ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool'],
@@ -196,6 +203,14 @@ const ACCEPTED_GAPS = [
   "'git' push origin HEAD", 'g\\it push', "$'\\x67\\x69\\x74' push", '/usr/bin/g[i]t push', '{g..g}it push',
   'git "push"', 'sudo "-n" git push', '"node" scripts/land-merge.mjs 12 x',
   "source /dev/stdin <<< 'git push'", 'echo "$(git push)"', 'printf x > /outside/file',
+  // Exotic syntax: reading a fd duplication or close inside a command takes a lexer, and the guard is not one.
+  'git <&0 push', 'git <&- push',
+  // Exotic syntax: a case arm with no space after its `)`, or with a space before it, takes a lexer to tell from a word.
+  'case x in x)git push;; esac', 'case x in x ) git push;; esac',
+  // Exotic syntax: a shell option that takes a file ahead of -c is one of many, and the guard keeps no table of them.
+  'bash --rcfile F -c "git push"', 'bash --init-file F -c "git push"',
+  // Exotic syntax: an unquoted -c word after an option cluster reads as the cluster's value without a lexer.
+  'bash -euo pipefail -c codex',
 ]
 
 try {
@@ -223,13 +238,16 @@ try {
 
     for (const name of offAllowlist(host)) held(name, {}, /^flow child \(MCP allowlist\)/)
     // Outside a child these two meet the parent and merge rules, so the same call is one those allow.
-    held(`${T3[host]}delegate_task`, { task: TASK, runtimeMode: 'auto' }, /^flow child \(MCP allowlist\)/)
+    held(`${T3[host]}delegate_task`, { task: TASK, runtimeMode: 'auto', role: 'general' }, /^flow child \(MCP allowlist\)/)
     held(`${T3[host]}pull_request_merge`, fixtureCall(host, `${T3[host]}pull_request_merge`).tool_input, /^flow child \(MCP allowlist\)/, { cwd: plain })
     denied(role.child(`${T3[host]}pull_request_merge`, {}, { cwd: managed }), /^flow child \(MCP allowlist\)/, `${host} child merge in a managed repo`)
     ok(`${host}: ${offAllowlist(host).length + 2} MCP tools off the allowlist, delegate_task and pull_request_merge among them, are denied in a child and run outside one`)
 
     for (const name of RESOURCES[host]) assert.ok(held(name, {}, /^flow child \(MCP resources\)/).includes(name))
     ok(`${host}: ${RESOURCES[host].join(', ')} are denied in a child and run outside one`)
+
+    for (const name of BACKGROUND[host]) held(name, { command: 'tail -f build.log', description: 'watch the build' }, /^flow child \(foreground only\)/)
+    ok(`${host}: ${BACKGROUND[host].join(', ') || 'no tool'} is denied in a child as a command that runs in the background, and runs outside one`)
 
     for (const [command, pattern] of SHELL_DENIED) held('Bash', { command }, pattern)
     ok(`${host}: git push, a gh write and claude, codex, agy, antigravity and acp-mcp-call, T3's ELECTRON_RUN_AS_NODE fallback included, are denied in a child and run outside one`)
@@ -239,10 +257,14 @@ try {
       const reason = denied(role.outside('Bash', { command }), DETOUR, `${host} outside ${command}`)
       assert.ok(reason.includes(`T3's ${tool} `) && reason.includes(`\`${T3[host]}${tool}\``), `${host}: the denial of ${command} does not name ${T3[host]}${tool}`)
     }
-    for (const command of ['grep -rn acp-mcp-call docs', 'echo "acp-mcp-call delegate_task"', 'acp-mcp-call read_issue \'{"note":"delegate_task"}\'', 'cat notes/delegate_task.md acp-mcp-call.md']) {
+    for (const command of [
+      'grep -rn acp-mcp-call docs', 'echo "acp-mcp-call delegate_task"', 'acp-mcp-call read_issue \'{"note":"delegate_task"}\'', 'cat notes/delegate_task.md acp-mcp-call.md',
+      'rg -n -e acp-mcp-call -e delegate_task plugins/flow', 'grep -rn -e acp-mcp-call -e pull_request_merge .', 'acp-mcp-call read_issue delegate_task', 'git log -S acp-mcp-call -- delegate_task.md',
+      'acp-mcp-call --help delegate_task',
+    ]) {
       silent(role.outside('Bash', { command }), `${host} outside ${command}`)
     }
-    ok(`${host}: acp-mcp-call aimed at delegate_task or pull_request_merge is denied in every session, with a reason naming the MCP tool; outside a child every other acp-mcp-call runs`)
+    ok(`${host}: acp-mcp-call aimed at delegate_task or pull_request_merge is denied in every session, with a reason naming the MCP tool; outside a child every other acp-mcp-call runs, a search that names both words included`)
 
     for (const name of ALLOWED_MCP[host]) silent(role.child(name, { query: 'x' }), `${host} child ${name}`)
     for (const command of SHELL_ALLOWED) silent(role.child('Bash', { command }), `${host} child ${command}`)
@@ -382,35 +404,21 @@ try {
     ok('a marked prompt whose session id cannot name a file, or whose index cannot be written, is refused with a prompt block and writes nothing')
   }
   {
-    const root = join(tmp, 'prune-state')
-    const pruneEnv = { FLOW_STATE_DIR: root }
-    const first = randomUUID()
-    context(guard('prompt', 'codex', promptCall(first, TASK), { env: pruneEnv }), 'the first bind')
+    const root = join(tmp, 'old-index-state')
+    const keepEnv = { FLOW_STATE_DIR: root }
     const old = randomUUID()
-    const resumed = randomUUID()
-    const recent = randomUUID()
-    const age = (path, days) => { const at = new Date(Date.now() - days * 86_400_000); utimesSync(path, at, at) }
-    for (const [session, days] of [[old, 15], [resumed, 15], [recent, 13], [first, 20]]) {
-      writeFileSync(indexFile(session, root), '')
-      age(indexFile(session, root), days)
-    }
+    context(guard('prompt', 'codex', promptCall(old, TASK), { env: keepEnv }), 'the bind of a session that then sits idle')
+    const longAgo = new Date(Date.now() - 400 * 86_400_000)
+    utimesSync(indexFile(old, root), longAgo, longAgo)
     mkdirSync(indexFile('a-directory', root))
-    age(indexFile('a-directory', root), 30)
-    silent(guard('pre', 'codex', preCall('codex', randomUUID(), 'Bash', { command: 'ls' }), { env: pruneEnv }), 'an ordinary call')
-    assert.ok(existsSync(indexFile(old, root)), 'a PreToolUse call in another session pruned the index')
-    silent(guard('pre', 'codex', preCall('codex', resumed, 'Bash', { command: 'ls' }), { env: pruneEnv }), 'an allowed call in the resumed 15-day-old session')
-    assert.ok(Date.now() - statSync(indexFile(resumed, root)).mtimeMs < 60_000, 'a call in a bound session did not refresh its index file')
-    assert.ok(Date.now() - statSync(indexFile(old, root)).mtimeMs > 14 * 86_400_000, 'a call in one session refreshed another session\'s index file')
-    context(guard('prompt', 'codex', promptCall(randomUUID(), TASK), { env: pruneEnv }), 'a bind from another session')
-    assert.equal(existsSync(indexFile(old, root)), false, 'a bind left a 15-day-old index file that no call had touched')
-    assert.ok(existsSync(indexFile(resumed, root)), 'a bind pruned a 15-day-old session that had just made a call')
-    denied(guard('pre', 'codex', preCall('codex', resumed, 'spawn_agent', {}), { env: pruneEnv }), /\(no spawns\)/, 'the resumed session after another session bound')
-    silent(guard('pre', 'codex', preCall('codex', old, 'spawn_agent', {}), { env: pruneEnv }), 'the pruned session')
-    assert.ok(existsSync(indexFile(recent, root)), 'a bind pruned a 13-day-old index file')
-    context(guard('prompt', 'codex', promptCall(first, TASK), { env: pruneEnv }), 'a marked prompt in the 20-day-old session')
-    assert.ok(existsSync(indexFile(first, root)), 'a bind pruned the session it was binding')
-    assert.ok(existsSync(indexFile('a-directory', root)), 'a bind removed something that is not an index file')
-    ok('a bind prunes index files older than 14 days and keeps newer ones and the session it binds; a call in a bound session refreshes its file, so a resumed child outlives the next bind; no PreToolUse call prunes')
+    for (let binds = 0; binds < 3; binds++) context(guard('prompt', 'codex', promptCall(randomUUID(), TASK), { env: keepEnv }), 'a bind from another session')
+    silent(guard('pre', 'codex', preCall('codex', randomUUID(), 'Bash', { command: 'ls' }), { env: keepEnv }), 'an ordinary call in another session')
+    assert.ok(existsSync(indexFile(old, root)), 'another session\'s bind removed a 400-day-old index file')
+    denied(guard('pre', 'codex', preCall('codex', old, 'spawn_agent', {}), { env: keepEnv }), /\(no spawns\)/, 'the resumed 400-day-old session after other sessions bound')
+    silent(guard('pre', 'codex', preCall('codex', old, 'Bash', { command: 'ls' }), { env: keepEnv }), 'an allowed call in the resumed session')
+    assert.ok(Date.now() - statSync(indexFile(old, root)).mtimeMs > 399 * 86_400_000, 'a call in a bound session rewrote its index file')
+    assert.equal(readdirSync(dirname(indexFile(old, root))).length, 5, 'the index does not hold exactly the four bound sessions and the directory')
+    ok('an index file is never removed: a session bound 400 days ago is still a child after other sessions bind, and no call writes to the index')
   }
   {
     const xdg = randomUUID()
@@ -448,36 +456,43 @@ try {
       denied(send({ task: TASK, runtimeMode: 'full-access', ...(to === undefined ? {} : { target: to }) }), full, `${host} full-access to ${JSON.stringify(to)}`)
     }
 
-    const role = /^flow delegate_task \(role\): .*Pass role "general" or leave role out/
-    for (const name of ['implementation', 'research', 'review', 'design', 'test', null]) {
-      denied(send({ task: TASK, runtimeMode: 'auto', role: name }), role, `${host} role ${name}`)
+    const role = /^flow delegate_task \(role\): .*Pass role "general", and name the role in the task text\.$/
+    for (const name of ['implementation', 'research', 'review', 'design', 'test', 'General', '', null, 7]) {
+      denied(send({ task: TASK, runtimeMode: 'auto', role: name }), role, `${host} role ${JSON.stringify(name)}`)
     }
+    const unnamed = denied(send({ task: TASK, runtimeMode: 'auto' }), role, `${host} no role`)
+    assert.ok(!/leave role out/.test(unnamed), `${host}: the role denial still says a role may be left out`)
+    denied(send({ task: TASK, runtimeMode: 'full-access', target: target('antigravity') }), role, `${host} antigravity full-access with no role`)
 
     const marker = /^flow delegate_task \(child marker\): .*Put <flow-child> on line 1 and start the task on line 2\.$/
     for (const task of ['Summarise the README.', `${MARKER} Summarise the README.`, ` ${MARKER}\nwork`, `work\n${MARKER}`, `"${MARKER}"\nwork`, `${MARKER}\r\nwork`, '', 7, null, undefined]) {
-      denied(send({ runtimeMode: 'auto', ...(task === undefined ? {} : { task }) }), marker, `${host} task ${JSON.stringify(task)}`)
+      denied(send({ runtimeMode: 'auto', role: 'general', ...(task === undefined ? {} : { task }) }), marker, `${host} task ${JSON.stringify(task)}`)
     }
-    denied(send({ ...fixtureCall('claude', 'mcp__t3-code__delegate_task').tool_input }), marker, `${host} the live payload, whose task has no marker`)
+    denied(send({ ...fixtureCall('claude', 'mcp__t3-code__delegate_task').tool_input }), role, `${host} the live payload, which names no role`)
+    denied(send({ ...fixtureCall('claude', 'mcp__t3-code__delegate_task').tool_input, role: 'general' }), marker, `${host} the live payload with a role, whose task has no marker`)
     for (const input of ['text', null, [], 7]) denied(send(input), /^flow delegate_task: the call could not be read/, `${host} input ${JSON.stringify(input)}`)
 
     for (const input of [
       { task: TASK, runtimeMode: 'auto' },
-      { task: TASK, runtimeMode: 'auto', target: target('codex'), role: 'general', mode: 'async' },
+      { task: TASK, runtimeMode: 'auto', target: target('codex'), mode: 'async' },
       { task: TASK, runtimeMode: 'auto', target: target('claudeAgent') },
       { task: TASK, runtimeMode: 'auto', target: target('antigravity') },
       { task: TASK, runtimeMode: 'full-access', target: target('antigravity') },
-      { task: TASK, runtimeMode: 'full-access', target: { ...target('antigravity'), options: { thought_level: 'high' } }, role: 'general' },
+      { task: TASK, runtimeMode: 'full-access', target: { ...target('antigravity'), options: { thought_level: 'high' } } },
       { task: TASK, runtimeMode: 'approval-required' },
       { task: TASK, runtimeMode: 'auto-accept-edits', target: target('codex') },
       { task: MARKER, runtimeMode: 'auto' },
-    ]) silent(send(input), `${host} ${JSON.stringify(input)}`)
-    ok(`${host}: delegate_task is denied without runtimeMode, with inherit, with full-access to any target but antigravity, with a role other than general, and without the marker alone on line 1, each reason saying what to pass; auto, a narrower mode and antigravity full-access with the marker run`)
+    ]) silent(send({ ...input, role: 'general' }), `${host} ${JSON.stringify(input)} as role general`)
+    ok(`${host}: delegate_task is denied without runtimeMode, with inherit, with full-access to any target but antigravity, with no role or a role other than general, and without the marker alone on line 1, each reason saying what to pass; auto, a narrower mode and antigravity full-access with role general and the marker run`)
   }
 
   section('T3\'s pull_request_merge is denied in a managed repository, and the executor never is')
   {
     const dropped = repo('dropped', { marker: true, dropMarker: true })
     const untracked = repo('untracked', { untracked: true })
+    const unrooted = repo('unrooted', { origin: null })
+    const unreadable = repo('unreadable', { origin: 'https://github.com/flowprobe57/none.git?token=x' })
+    const scp = repo('scp', { marker: true, origin: 'git@github.com:FlowProbe57/none.git' })
     for (const host of HOSTS) {
       const tool = `${T3[host]}pull_request_merge`
       const input = fixtureCall(host, tool).tool_input
@@ -487,7 +502,8 @@ try {
       assert.ok(EXECUTOR.endsWith('scripts/land-merge.mjs') && reason.includes('.flow/managed'), `${host}: the denial does not say the repository opted in`)
       denied(merge({ cwd: join(managed, 'src') }), /land-merge\.mjs/, `${host} merge in a subdirectory`)
       denied(merge({ cwd: dropped }), /land-merge\.mjs/, `${host} merge where the committed marker was deleted from the worktree`)
-      denied(merge({ cwd: join(tmp, 'nowhere') }), /land-merge\.mjs/, `${host} merge in a directory git cannot read`)
+      const bare = (fields, options) => guard('pre', host, preCall(host, randomUUID(), tool, { number: 12, expectedHeadSha: SHA }, fields), options)
+      denied(bare({ cwd: join(tmp, 'nowhere') }), /land-merge\.mjs/, `${host} merge that names no repository, in a directory git cannot read`)
       const noCwd = preCall(host, randomUUID(), tool, input)
       delete noCwd.cwd
       denied(guard('pre', host, noCwd, { cwd: managed }), /land-merge\.mjs/, `${host} merge with no cwd in the call, from a managed directory`)
@@ -495,6 +511,32 @@ try {
       silent(merge({ cwd: plain }), `${host} merge in a plain repo`)
       silent(merge({ cwd: untracked }), `${host} merge where the marker was never committed`)
       ok(`${host}: pull_request_merge is denied where .flow/managed is committed, with a reason naming scripts/land-merge.mjs, and runs in a plain repository`)
+
+      const aimed = (repository, cwd) => guard('pre', host, preCall(host, randomUUID(), tool, { repository, number: 12, expectedHeadSha: SHA }, { cwd }))
+      const ELSEWHERE = /^flow: this merge names the repository "[^"]+", and this session's directory is a checkout of flowprobe57\/none\. .*\.flow\/managed.*from a session in a checkout of the repository it names\.$/
+      for (const repository of ['someone/else', 'flowprobe57/other', 'other/none', 'github.example.com/flowprobe57/none', 'none', 'a/b/c/d']) {
+        for (const cwd of [plain, managed, join(managed, 'src')]) {
+          const away = denied(aimed(repository, cwd), ELSEWHERE, `${host} merge that names ${repository} from ${cwd}`)
+          assert.ok(away.includes(JSON.stringify(repository)) && !away.includes('land-merge.mjs'), `${host}: the denial of a merge in ${repository} is the managed one`)
+        }
+      }
+      for (const repository of ['flowprobe57/none', 'FlowProbe57/None', 'github.com/flowprobe57/none', 'https://github.com/flowprobe57/none', 'flowprobe57/none.git']) {
+        silent(aimed(repository, plain), `${host} merge that names its own origin as ${repository}, in a plain repo`)
+        denied(aimed(repository, managed), /land-merge\.mjs/, `${host} merge that names its own origin as ${repository}, in a managed repo`)
+      }
+      for (const repository of [undefined, null, '']) {
+        silent(aimed(repository, plain), `${host} merge with repository ${JSON.stringify(repository)}, in a plain repo`)
+        denied(aimed(repository, managed), /land-merge\.mjs/, `${host} merge with repository ${JSON.stringify(repository)}, in a managed repo`)
+      }
+      for (const repository of [7, ['flowprobe57/none'], { owner: 'flowprobe57', name: 'none' }]) {
+        denied(aimed(repository, plain), /^flow: this merge names a repository that cannot be read, and /, `${host} merge with repository ${JSON.stringify(repository)}`)
+      }
+      const NO_ORIGIN = /^flow: this merge names the repository "flowprobe57\/none", and this session's directory has no origin remote that reads as a repository\. /
+      for (const cwd of [unrooted, unreadable, join(tmp, 'nowhere')]) denied(aimed('flowprobe57/none', cwd), NO_ORIGIN, `${host} merge that names a repository from ${cwd}`)
+      silent(bare({ cwd: unrooted }), `${host} merge that names no repository, in a plain repo with no origin`)
+      denied(aimed('flowprobe57/none', scp), /land-merge\.mjs/, `${host} merge that names the origin of a managed checkout cloned over ssh`)
+      denied(aimed('someone/else', scp), /checkout of FlowProbe57\/none\./, `${host} merge that names another repository from a checkout cloned over ssh`)
+      ok(`${host}: a pull_request_merge that names a repository other than the origin of the session's directory is denied in a managed or a plain checkout, with a reason that says to merge from the repository's own checkout; naming the origin, in any case or with its host, or naming nothing, gets the directory's own answer; a directory with no readable origin vouches for no name`)
 
       const role = roles(host)
       for (const command of [
@@ -555,7 +597,7 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
     assert.equal(spawnSync(process.execPath, [...nodeArgs, control], { env: { ...env, GUARD_TRACE: controlOut } }).status, 0)
     assert.ok(readTrace(controlOut, 'control').builtins.includes('NativeModule crypto'), 'the tracer never showed NativeModule crypto')
     for (const host of HOSTS) {
-      const gate = traced('pre', host, preCall(host, randomUUID(), `${T3[host]}delegate_task`, { task: TASK, runtimeMode: 'auto' }))
+      const gate = traced('pre', host, preCall(host, randomUUID(), `${T3[host]}delegate_task`, { task: TASK, runtimeMode: 'auto', role: 'general' }))
       silent(gate.run, `${host} traced delegate_task`)
       assert.ok(policies(gate).includes('child-policy.mjs'), `${host}: the delegate_task rule never loaded child-policy.mjs, so the trace proves nothing`)
       assert.ok(gate.builtins.includes('NativeModule child_process'), `${host}: the gated path never showed NativeModule child_process`)
@@ -713,6 +755,20 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
     ], ['case x in x) git status;; esac', 'case "$1" in\n  a) ls ;;\n  *) echo push ;;\nesac', 'case x in push) git status;; esac', 'esac'])
     ok('a case statement\'s branches are read: the `case ... in` head, a `pattern)` word ahead of a command, and esac are stepped over')
 
+    reads([
+      ['FOO+=x git push', PUSH], ['env X+=x git push', PUSH], ['FOO+=x gh pr create', GH], ['FOO+=x codex exec', MODEL], ['A=1 B+=2 git push origin HEAD', PUSH],
+      ['X+="a b" git push', PUSH], ['env "X+=1" codex exec x', MODEL], ['FOO+=x node scripts/land-merge.mjs 12 x', EXECUTOR_RUN],
+    ], ['FOO+=x git status', 'PATH+=:/opt/bin ls', 'echo FOO+=x git push', 'FOO+=x gh pr view 3'])
+    ok('a `name+=value` assignment ahead of a command is stepped over like `name=value`, bare, quoted and behind env')
+
+    reads([
+      ['(bash -c "git push")', PUSH], ['(gh pr merge 12)', GH], ['(cd x && git push)', PUSH], ['(env -S "git push")', PUSH], ['(eval "codex exec x")', MODEL],
+      ['( bash -lc "gh pr create --fill" )', GH], ['(sh -c \'claude -p x\') 2>&1', MODEL], ["(bash <<'S'\ngit push\nS\n)", PUSH], ['if (bash -c "git push"); then :; fi', PUSH],
+      ['(FOO+=x git push)', PUSH], ['(cd /r; (bash -c "git push"))', PUSH], ['(/bin/bash -c "git push")', PUSH], ['(/usr/bin/env -S "codex exec")', MODEL],
+      ['( (git push) )', PUSH], ['( ( codex exec x ) )', MODEL], ['(git push >log)', PUSH], ['( (gh pr create --fill) ) 2>&1', GH], ['( (node scripts/land-merge.mjs 1 x) )', EXECUTOR_RUN],
+    ], ['(bash -c "git status")', '(env -S "git status")', '(eval "ls")', '(cd /r && bash -c "gh pr view 3")', '(echo "bash -c git push")', '( (git status) )', '( (gh pr view 3) )'])
+    ok('a subshell\'s parentheses hide nothing: the command after `(` is read, and a string a shell, eval or `env -S` runs inside one is read as a command')
+
     reads(each(EXECUTOR_RUN, [
       `node ${EXECUTOR} 12 ${SHA}`, `node "${EXECUTOR}" 12 ${SHA}`, `node plugins/flow/scripts/land-merge.mjs 12 ${SHA}`, 'node /x/evidence-push.mjs --pr 3 a.png',
       'node "$FLOW/scripts/issue-claim.mjs" 57', 'node ./lint-actions.mjs --apply', 'plugins/flow/scripts/land-merge.mjs 12 x', './lint-actions.mjs',
@@ -724,6 +780,23 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
       'node scripts/chain-ledger.mjs', 'node -e "console.log(\'land-merge.mjs\')"', 'wc -l plugins/flow/scripts/*.mjs',
     ])
     ok('land-merge, evidence-push, issue-claim and lint-actions are denied when a child runs them, by path or through node, quoted or not; reading, diffing and committing those files runs')
+
+    reads(each(EXECUTOR_RUN, [
+      'node scripts/lint-actions.mjs remove-worktree /r /r/.flow-worktrees/x', 'node scripts/lint-actions.mjs delete-branch /r feat/x', 'node scripts/lint-actions.mjs delete-remote-branch /r feat/x --expect abc',
+      'node scripts/lint-actions.mjs relabel /r 5 --from none --to ready-for-agent --seen t --reason r', 'node scripts/lint-actions.mjs',
+      'node plugins/flow/scripts/codex-trust.mjs --write --expect abc', 'node "$FLOW/scripts/codex-trust.mjs" "--write" --expect abc', 'plugins/flow/scripts/codex-trust.mjs --write --expect abc',
+      'node plugins/flow/scripts/install-agy.mjs', 'node plugins/flow/scripts/install-agy.mjs --ref abc', 'node scripts/install-agy.mjs --ref abc --plugins-json ~/.t3/agy/config/plugins.json',
+      'node scripts/lint-actions.mjs survey /r && node scripts/lint-actions.mjs delete-branch /r x',
+    ]), [
+      'node scripts/lint-actions.mjs survey /r', 'node "$FLOW/scripts/lint-actions.mjs" survey "$PWD"', 'node scripts/lint-actions.mjs "survey" /r > survey.json', '(node scripts/lint-actions.mjs survey /r)',
+      'node plugins/flow/scripts/codex-trust.mjs', 'node plugins/flow/scripts/codex-trust.mjs 2>/dev/null', 'CODEX_HOME=/x node scripts/codex-trust.mjs',
+      'node scripts/install-agy.mjs --dry-run', 'node scripts/install-agy.mjs --ref abc --dry-run', 'cat plugins/flow/scripts/codex-trust.mjs', 'git diff -- plugins/flow/scripts/install-agy.mjs',
+    ])
+    for (const host of ['claude', 'codex', 'antigravity']) {
+      const reason = policy.childCallProblem(shell[host]('node scripts/install-agy.mjs --ref abc'))
+      assert.ok(/lint-actions\.mjs survey/.test(reason) && /codex-trust\.mjs/.test(reason) && /--dry-run/.test(reason), `${host}: the executor denial does not name the read-only runs: ${reason}`)
+    }
+    ok('an executor\'s read-only run is a child\'s to make: lint-actions survey, a plain codex-trust listing and install-agy --dry-run run, and every other verb of those, codex-trust --write and a real install are denied')
 
     reads(each(PUSH, [
       'bash -o errexit -c "git push"', 'bash -euo pipefail -c "git push"', 'bash +o posix -c "git push"', 'bash -O extglob -c "git push"', 'sh -e -o pipefail -c "git push"',

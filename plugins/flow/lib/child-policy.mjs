@@ -6,28 +6,37 @@
 //
 //   childCallProblem      the hold on a delegated child. A child does its work itself, so it is
 //                         denied every tool that starts another agent, every question to the
-//                         human, every MCP tool off a short allowlist of reads, the unprefixed
-//                         tools that reach an MCP server another way, and through the shell
-//                         `git push`, any gh but its reads, the CLIs that reach a model or
-//                         T3's tools, and flow's own executors that push, merge or change
-//                         GitHub state. Every other call is allowed.
+//                         human, a tool that runs a command in the background, every MCP tool
+//                         off a short allowlist of reads, the unprefixed tools that reach an MCP
+//                         server another way, and through the shell `git push`, any gh but its
+//                         reads, the CLIs that reach a model or T3's tools, and a run of one of
+//                         flow's own executors that pushes, merges or changes GitHub state or
+//                         a host's flow install. Every other call is allowed.
 //   delegateTaskProblem   the parent rule, on every delegate_task call in every session.
 //                         - runtimeMode is named and is never `inherit`: a child that inherits
 //                           copies its parent's mode, full access included.
 //                         - `full-access` goes to the `antigravity` instance alone, whose `auto`
 //                           mode is broken.
-//                         - role is left out or is `general`: for any other role T3 puts
+//                         - role is named and is `general`: for any other role T3 puts
 //                           "Act as the <role> sub-agent for this task." and an empty line ahead
 //                           of the task (taskPrompt, T3 0.1.13), which moves the marker off line 1.
+//                           A call that leaves role out gets whatever T3's default is, so it is
+//                           refused too.
 //                         - line 1 of the task is CHILD_MARKER alone. It is required on every
 //                           target, so the Codex hold never depends on the orchestrator knowing
 //                           which instance is Codex. A Claude or Antigravity child ignores the line.
 //   acpCallProblem        every session's shell: T3's `acp-mcp-call` fallback aimed at
 //                         delegate_task or pull_request_merge is refused, because the parent rule
 //                         and the merge rule read the MCP tool's call and cannot read a shell
-//                         string's JSON.
+//                         string's JSON. The tool is the word right after `acp-mcp-call`, so a
+//                         search that names both words (`rg -e acp-mcp-call -e delegate_task`)
+//                         runs.
 //   mcpCallProblem        a parent on Antigravity: `call_mcp_tool` aimed at the same two tools is
-//                         refused for the same reason.
+//                         refused for the same reason. Its argument names have not been read from
+//                         a live payload, so the call is refused when its arguments are no object,
+//                         or name either tool anywhere in their JSON. The one call let through
+//                         with such a name is another server's: its server is under a key this
+//                         knows and nothing in it names T3.
 //   shellText             the text a call hands a shell, so an adapter can put it through every
 //                         shell rule: the shell tool's command, and input written to a shell that
 //                         is already running (Codex `write_stdin`, Antigravity `manage_task` with
@@ -42,7 +51,8 @@
 // otherwise in a hook: Antigravity's define_subagent, manage_subagents, send_message,
 // run_workflow, swarm, schedule, browser_subagent, send_to_user, notify_user, its three resource
 // tools, call_mcp_tool, manage_task and send_command_input, and Codex's unprefixed multi-agent
-// tools and write_stdin.
+// tools and write_stdin. Codex's agent tools are matched by suffix for that reason: the one live
+// name joins a namespace to the tool with nothing between, and another may use `.` or `__`.
 //
 // The hold is a guardrail for a confused or prompt-injected child, at the posture native seats
 // run under, not a sandbox. It reads tool names and the plain forms of a shell command, as the
@@ -62,28 +72,32 @@ const oneOf = (...names) => {
 const T3_READS = ['read_issue', 'list_issues', 'pull_request_read', 'pull_request_list', 'read_pull_request_guide', 'ci_logs']
 const CONTEXT7 = ['mcp__claude_ai_Context7__resolve-library-id', 'mcp__claude_ai_Context7__query-docs']
 
-const CODEX_AGENTS = oneOf('spawn_agents_on_csv', 'send_input', 'resume_agent', 'wait_agent', 'close_agent')
+const CODEX_AGENTS = ['spawn_agent', 'spawn_agents_on_csv', 'send_input', 'resume_agent', 'wait_agent', 'close_agent', 'followup_task', 'send_message']
 const AGY_AGENTS = oneOf('invoke_subagent', 'define_subagent', 'manage_subagents', 'send_message', 'run_workflow', 'swarm', 'schedule')
 
 // Per host: the prefix every MCP tool name carries, the allowlisted MCP tools that are not T3's,
-// the tools that start or drive another agent, the tools that ask the human, the unprefixed tools
-// that reach an MCP server, and the text a call hands a shell. `shell` answers undefined for a
-// call that hands a shell nothing and null for one whose text is missing. Codex's write_stdin
-// polls with no chars, so a missing `chars` there is empty text.
+// the tools that start or drive another agent, the tools that ask the human, the tools that run a
+// command in the background where no shell rule reads it, the unprefixed tools that reach an MCP
+// server, and the text a call hands a shell. `shell` answers undefined for a call that hands a
+// shell nothing and null for one whose text is missing. Codex's write_stdin polls with no chars,
+// so a missing `chars` there is empty text. Antigravity's manage_task writes to a shell only for
+// one Action, so arguments that cannot be read are text that is missing.
 const HOSTS = {
   claude: {
     mcp: 'mcp__',
     docs: CONTEXT7,
     spawns: oneOf('Agent', 'Task', 'Workflow', 'SendMessage', 'CronCreate', 'RemoteTrigger', 'ScheduleWakeup'),
     questions: oneOf('AskUserQuestion'),
+    background: oneOf('Monitor'),
     resources: oneOf('ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool'),
     shell: (name, input) => (name === 'Bash' ? input.command ?? null : undefined),
   },
   codex: {
     mcp: 'mcp__',
     docs: [],
-    spawns: (name) => name.endsWith('spawn_agent') || name.startsWith('collaboration') || CODEX_AGENTS(name),
+    spawns: (name) => name.startsWith('collaboration') || CODEX_AGENTS.some((agent) => name.endsWith(agent)),
     questions: oneOf('request_user_input', 'request_user_input_async'),
+    background: oneOf(),
     resources: oneOf('list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'),
     shell: (name, input) => (name === 'Bash' ? input.command ?? null : name.endsWith('write_stdin') ? input.chars ?? '' : undefined),
   },
@@ -92,10 +106,11 @@ const HOSTS = {
     docs: [],
     spawns: (name) => AGY_AGENTS(name) || /^browser_.*agent/.test(name),
     questions: oneOf('ask_question', 'send_to_user', 'notify_user'),
+    background: oneOf(),
     resources: oneOf('list_resources', 'list_resource_templates', 'read_resource', 'call_mcp_tool'),
-    shell: (name, input) => {
+    shell: (name, input, readable) => {
       if (name === 'run_command') return input.CommandLine ?? null
-      if (name === 'send_command_input' || (name === 'manage_task' && input.Action === 'send_input')) return input.Input ?? input.Text ?? input.CommandLine ?? null
+      if (name === 'send_command_input' || (name === 'manage_task' && (!readable || input.Action === 'send_input'))) return input.Input ?? input.Text ?? input.CommandLine ?? null
       return undefined
     },
   },
@@ -103,15 +118,11 @@ const HOSTS = {
 
 export function shellText(host, toolName, toolInput) {
   const readable = plainObject(toolInput)
-  const text = HOSTS[host].shell(toolName, readable ? toolInput : {})
+  const text = HOSTS[host].shell(toolName, readable ? toolInput : {}, readable)
   if (text === undefined) return undefined
   return readable && typeof text === 'string' ? text : null
 }
 
-/**
- * Why a delegated child on this host may not make this call, or null when the hold allows it.
- * toolInput is the tool's arguments as the host sent them. Every reason names its rule.
- */
 export function childCallProblem({ host, toolName, toolInput }) {
   const rules = HOSTS[host]
   if (!rules) throw new Error(`childCallProblem: unknown host ${quote(host)}`)
@@ -121,6 +132,9 @@ export function childCallProblem({ host, toolName, toolInput }) {
   }
   if (rules.questions(toolName)) {
     return `flow child (no human questions): ${quote(toolName)} asks the human, and a delegated child never does. Report the missing input and the unfinished work in your final message.`
+  }
+  if (rules.background(toolName)) {
+    return `flow child (foreground only): ${quote(toolName)} runs a command in the background, where the shell rules never read it, and a delegated child runs every command in the foreground and waits for it.`
   }
   if (toolName.startsWith(rules.mcp)) {
     if (rules.docs.includes(toolName) || T3_READS.includes(t3Tool(host, toolName))) return null
@@ -135,7 +149,6 @@ export function childCallProblem({ host, toolName, toolInput }) {
   return command === undefined ? null : shellProblem(command)
 }
 
-/** Why this delegate_task call is refused, or null. toolInput is the call's arguments; each reason says what to pass. */
 export function delegateTaskProblem(toolInput) {
   if (!plainObject(toolInput)) return 'flow delegate_task: the call could not be read, so it is refused.'
   const { runtimeMode, target, role, task } = toolInput
@@ -146,8 +159,8 @@ export function delegateTaskProblem(toolInput) {
   if (runtimeMode === 'full-access' && !(plainObject(target) && target.providerInstanceId === 'antigravity')) {
     return 'flow delegate_task (full access): runtimeMode "full-access" goes to the antigravity instance alone, whose auto mode is broken. Pass runtimeMode "auto" for this target, or name target.providerInstanceId "antigravity".'
   }
-  if (role !== undefined && role !== 'general') {
-    return `flow delegate_task (role): T3 puts "Act as the <role> sub-agent for this task." ahead of the task for any role but general, which moves ${CHILD_MARKER} off line 1. Pass role "general" or leave role out, and name the role in the task text.`
+  if (role !== 'general') {
+    return `flow delegate_task (role): every delegate_task call names role "general". T3 puts "Act as the <role> sub-agent for this task." ahead of the task for any other role, which moves ${CHILD_MARKER} off line 1, and a call with no role gets whatever T3's default is. Pass role "general", and name the role in the task text.`
   }
   if (!taskIsMarked(task)) {
     return `flow delegate_task (child marker): line 1 of the task must be ${CHILD_MARKER} alone, on every target: it is how a Codex child is held, and the other hosts ignore it. Put ${CHILD_MARKER} on line 1 and start the task on line 2.`
@@ -161,27 +174,37 @@ export function delegateTaskProblem(toolInput) {
 // word, so a quoted value keeps its place (`git -C "$WT" push` is still `-C`, a value, `push`) and
 // quoted text never reads as a command. A redirection goes with its target and leaves the word it
 // is attached to (`git push>log` is `git push`). A rule looks at the command word: the first word
-// after VAR=value assignments, shell keywords (`if`, `then`, `while`, `!` and the rest of
-// KEYWORDS), a `case ... in` head, a case branch's `pattern)` and a group's `(` or `{`, with a
-// leading backslash stripped and a path reduced to its basename, followed through the WRAPPERS
-// below to the command they run, and for `find` into the command after -exec, -execdir, -ok or
-// -okdir. That catches the plain forms a child writes, `git push`, `env codex`, `(git push)`, `if
-// git push; then`, `bash -c "gh pr create"`. It does not catch a command word, subcommand or flag
-// that is quoted, escaped or expanded, a command run by `source`, a command substitution or a
-// command built at run time, a find command after the first `\;` of its -exec, or a command a
-// wrapper off the list runs. test/flow/smoke-child-guard.mjs asserts those forms stay allowed, so a
-// change to the gap is a deliberate one. Don't grow a shell lexer here.
+// after VAR=value and VAR+=value assignments, shell keywords (`if`, `then`, `while`, `!` and the
+// rest of KEYWORDS), a `case ... in` head, a case branch's `pattern)` and a group's `(` or `{`,
+// with a leading backslash stripped and a path reduced to its basename, followed through the
+// WRAPPERS below to the command they run, and for `find` into the command after -exec, -execdir,
+// -ok or -okdir. The `(` that open a segment and the `)` that close it are a subshell's and are
+// dropped, however many and however spaced (`( (git push) )`), and hook-policy reads a shell,
+// eval or env right after a `(` as it does after a space.
+// That catches the plain forms a child writes, `git push`, `env codex`, `(git push)`, `if git
+// push; then`, `bash -c "gh pr create"`, `(bash -c "git push")`. It does not catch a command
+// word, subcommand or flag that is quoted, escaped or expanded, a command run by `source`, a
+// command substitution or a command built at run time, a find command after the first `\;` of its
+// -exec, a command a wrapper off the list runs, or the exotic syntax ACCEPTED_GAPS lists: a fd
+// duplication or close inside a command (`git <&0 push`), a case arm written `x)git push` or
+// `x ) git push`, a shell given --rcfile or --init-file ahead of -c, and an unquoted -c word
+// after an option cluster. test/flow/smoke-child-guard.mjs asserts those forms stay allowed in
+// ACCEPTED_GAPS, so a change to the gap is a deliberate one. Don't grow a shell lexer here.
 //
 // A placeholder's text is read back for four values the plain form quotes, and nowhere else: a
-// VAR=value word (`env "X=1" codex`), `gh api`'s method (`-X "GET"`), the path of a script a
-// JavaScript runtime runs (`node "$ROOT/scripts/land-merge.mjs"`), and the tool after acp-mcp-call.
+// VAR=value word (`env "X=1" codex`), `gh api`'s method (`-X "GET"`), the words of a script a
+// JavaScript runtime runs (`node "$ROOT/scripts/land-merge.mjs"`, `lint-actions.mjs "survey"`),
+// and the tool after acp-mcp-call.
 //
 // gh is read through an allowlist: its read verbs, a GET `gh api` with its short flags written
 // apart, `gh auth status` and `gh --version`, and nothing else.
 //
-// flow's executors that push, merge or change GitHub state are denied when a child runs one: as
-// the command word, or as an argument of node, bun or deno. Naming one as an argument of anything
-// else (`cat`, `git diff --`, `git commit --`) runs, because a child works on those files too.
+// flow's executors that push, merge or change GitHub state or a host's flow install are denied
+// when a child runs one: as the command word, or as an argument of node, bun or deno. Naming one
+// as an argument of anything else (`cat`, `git diff --`, `git commit --`) runs, because a child
+// works on those files too. So does a run that only reads, which EXECUTORS tells from the words
+// after the script: the drift audit's `lint-actions.mjs survey`, a plain `codex-trust.mjs`
+// listing, and `install-agy.mjs --dry-run`.
 //
 // T3 tells an agent without its MCP tools to reach them through the terminal, as
 // `ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" ... acp-mcp-call <tool> '<json>'`. The command word
@@ -190,10 +213,16 @@ export function delegateTaskProblem(toolInput) {
 
 const MODEL_CLIS = new Set(['claude', 'codex', 'agy', 'antigravity', 'acp-mcp-call'])
 const ACP_CALL = 'acp-mcp-call'
-const EXECUTORS = new Set(['land-merge.mjs', 'evidence-push.mjs', 'issue-claim.mjs', 'lint-actions.mjs'])
+// Each executor with the test, on the words after it, for a run that changes something.
+const EXECUTORS = new Map(Object.entries({
+  'land-merge.mjs': () => true, 'evidence-push.mjs': () => true, 'issue-claim.mjs': () => true,
+  'lint-actions.mjs': ([verb]) => verb !== 'survey',
+  'codex-trust.mjs': (words) => words.includes('--write'),
+  'install-agy.mjs': (words) => !words.includes('--dry-run'),
+}))
 const JS_RUNTIMES = new Set(['node', 'nodejs', 'bun', 'deno'])
 const GUARDED_T3 = new Set(['delegate_task', 'pull_request_merge'])
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
+const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/
 // The wrappers followed to the command they run, each with the options that take a separate value.
 // timeout's duration is skipped too. A package runner runs the command its package spec names.
 const RUNNER = ['-p', '--package']
@@ -217,6 +246,7 @@ const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir'])
 const LOOKUP = /^-p*[vV]/
 // `&>file` and `>&file` redirect as plainly as `>file`; segments() would leave their target as a word.
 const AMPERSAND_REDIRECT = /&>|>&(?![\d-])/g
+const SUBSHELL_EDGES = /^[\s(]+|[\s)]+$/g
 // The options of git itself that take a separate value, ahead of its subcommand.
 const GIT_VALUED = new Set(['-C', '-c', '--config-env', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--list-cmds'])
 
@@ -231,9 +261,9 @@ function shellProblem(command) {
     if (name === 'git' && args[gitSubcommandAt(args)] === 'push') {
       return 'flow child (no git push): a delegated child never pushes; the parent publishes what the child committed.'
     }
-    const executor = EXECUTORS.has(name) ? name : JS_RUNTIMES.has(name) ? args.map((arg) => basename(unquote(arg))).find((file) => EXECUTORS.has(file)) : undefined
+    const executor = executorRun(name, args.map(unquote))
     if (executor) {
-      return `flow child (no flow executors): \`${executor}\` pushes, merges or changes GitHub state itself, and a delegated child does none of those. Put the command you would have run in your report for the parent.`
+      return `flow child (no flow executors): this run of \`${executor}\` pushes, merges, or changes GitHub state or a host's flow install, and a delegated child does none of those. Put the command you would have run in your report for the parent. The runs that only read stay yours: \`lint-actions.mjs survey\`, a plain \`codex-trust.mjs\` listing and \`install-agy.mjs --dry-run\`.`
     }
     const problem = name === 'gh' ? ghProblem(args, unquote) : null
     if (problem) return problem
@@ -241,24 +271,32 @@ function shellProblem(command) {
   return null
 }
 
+function executorRun(name, args) {
+  const words = [name, ...args]
+  const at = EXECUTORS.has(name) ? 0 : JS_RUNTIMES.has(name) ? words.findIndex((word, i) => i > 0 && EXECUTORS.has(basename(word))) : -1
+  if (at < 0) return undefined
+  const file = basename(words[at])
+  return EXECUTORS.get(file)(words.slice(at + 1)) ? file : undefined
+}
+
 export function acpCallProblem({ host, command }) {
   if (!command.includes(ACP_CALL)) return null
   for (const { name, args, unquote } of commandsIn(command)) {
     const words = [name, ...args]
     const at = words.findIndex((word) => basename(word) === ACP_CALL)
-    const tool = at < 0 ? undefined : words.slice(at + 1).map(unquote).find((word) => GUARDED_T3.has(word))
-    if (tool) return detourProblem(host, tool, '`acp-mcp-call` in the shell')
+    const tool = at < 0 ? undefined : unquote(words[at + 1] ?? '')
+    if (GUARDED_T3.has(tool)) return detourProblem(host, tool, '`acp-mcp-call` in the shell')
   }
   return null
 }
 
 export function mcpCallProblem(toolInput) {
-  const input = plainObject(toolInput) ? toolInput : {}
-  const named = (...keys) => keys.map((key) => input[key]).find((value) => typeof value === 'string')
-  const server = named('ServerName', 'server', 'serverName')
-  const name = named('ToolName', 'tool', 'toolName') ?? ''
-  const tool = t3Tool('antigravity', name) ?? name
-  if (!GUARDED_T3.has(tool) || (server !== undefined && !/^t3[-_]code$/.test(server))) return null
+  if (!plainObject(toolInput)) return 'flow: this `call_mcp_tool` call\'s arguments could not be read, so it is denied.'
+  const text = JSON.stringify(toolInput)
+  const tool = [...GUARDED_T3].find((name) => text.includes(name))
+  if (tool === undefined) return null
+  const server = ['ServerName', 'server', 'serverName'].map((key) => toolInput[key]).find((value) => typeof value === 'string')
+  if (server !== undefined && !/t3/i.test(text)) return null
   return detourProblem('antigravity', tool, '`call_mcp_tool`')
 }
 
@@ -267,7 +305,7 @@ const detourProblem = (host, tool, via) =>
     `Call the MCP tool \`${t3ToolName(host, tool)}\` itself. If this session does not have that tool, say so instead of reaching it another way.`
 
 const commandsIn = (command) => segments(command.replace(AMPERSAND_REDIRECT, '>')).flatMap(({ held, unquote }) =>
-  commandsOf(argvOf(held.split(/\\?\s+/).filter(Boolean)), unquote).map((found) => ({ ...found, unquote })))
+  commandsOf(argvOf(held.replace(SUBSHELL_EDGES, '').split(/\\?\s+/).filter(Boolean)), unquote).map((found) => ({ ...found, unquote })))
 
 // A segment's words without its redirections. An operator takes its target with it, attached or
 // as the next word, and leaves the word it is attached to unless that is a file descriptor:
@@ -284,7 +322,6 @@ function argvOf(words) {
   return argv
 }
 
-/** Every command a segment's words run, as {name, args}: its command word, and for `find` each command after an -exec. */
 function commandsOf(words, unquote) {
   const found = commandOf(words, unquote)
   if (!found) return []
@@ -298,7 +335,6 @@ function commandsOf(words, unquote) {
   return runs
 }
 
-// The command words run: {name, args}, or null when the segment runs no command.
 function commandOf(words, unquote) {
   words = words.length ? [...words.slice(0, -1), words.at(-1).replace(/\)+$/, '')].filter(Boolean) : words
   let runner = false
@@ -329,7 +365,6 @@ function commandOf(words, unquote) {
   return null
 }
 
-/** Where git's subcommand sits in the words after `git`: past its own options and the separate values some take. */
 function gitSubcommandAt(args) {
   let at = 0
   while (at < args.length && args[at].startsWith('-')) at += GIT_VALUED.has(args[at]) ? 2 : 1
@@ -342,7 +377,6 @@ const GH_READS = new Set(['view', 'list', 'status', 'diff', 'checks', 'search'])
 const GH_SEARCHES = new Set(['code', 'commits', 'issues', 'prs', 'repos'])
 const GH_DENIED = (what) => `flow child (gh reads only): \`gh ${what}\` is not one of the gh reads a delegated child runs, and a child changes nothing on GitHub. The reads are gh pr, issue, release, repo, run, workflow, label or gist with view, list, status, diff, checks or search; gh search; gh api as a GET; gh auth status; gh --version. Put anything else in your report for the parent.`
 
-/** Why a gh call with these words after `gh` is more than a read, or null. */
 function ghProblem(args, unquote) {
   if (args.length === 1 && args[0] === '--version') return null
   const verbAfter = (from) => {
