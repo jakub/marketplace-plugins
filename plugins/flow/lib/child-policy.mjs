@@ -216,7 +216,7 @@ export function delegateTaskProblem(toolInput) {
 // there is quoted, so acp-mcp-call is matched as a bare argument of any command too. That also
 // denies `grep acp-mcp-call file`; quoting the word runs it.
 
-const MODEL_CLIS = new Set(['claude', 'codex', 'agy', 'antigravity', 'acp-mcp-call'])
+const MODEL_CLIS = new Set(['claude', 'codex', 'gemini', 'agy', 'antigravity', 'acp-mcp-call'])
 const ACP_CALL = 'acp-mcp-call'
 // Each executor with the test, on the words after it, for a run that changes something.
 const EXECUTORS = new Map(Object.entries({
@@ -229,8 +229,13 @@ const JS_RUNTIMES = new Set(['node', 'nodejs', 'bun', 'deno'])
 const GUARDED_T3 = new Set(['delegate_task', 'pull_request_merge'])
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/
 // The wrappers followed to the command they run, each with the options that take a separate value.
-// timeout's duration is skipped too. A package runner runs the command its package spec names.
+// timeout's duration is skipped too. A package runner runs the command its package spec names:
+// the last part of the name with any @version cut, or the bin in PACKAGE_BINS for a model CLI
+// whose package ships its bin under another name. npm, pnpm and yarn are runners behind the verbs
+// in RUNNER_VERBS alone, so `pnpm add @openai/codex` installs and runs nothing.
 const RUNNER = ['-p', '--package']
+const RUNNER_VERBS = new Map(Object.entries({ npm: ['exec', 'x'], pnpm: ['dlx', 'exec'], yarn: ['dlx'] }))
+const PACKAGE_BINS = new Map(Object.entries({ '@anthropic-ai/claude-code': 'claude', '@google/gemini-cli': 'gemini' }))
 const SHELL = ['-o', '-O']
 const WRAPPERS = new Map(Object.entries({
   env: ['-u', '--unset', '-C', '--chdir'], nice: ['-n', '--adjustment'], nohup: [], timeout: ['-s', '--signal', '-k', '--kill-after'],
@@ -256,6 +261,11 @@ const SUBSHELL_EDGES = /^[\s(]+|[\s)]+$/g
 const GIT_VALUED = new Set(['-C', '-c', '--config-env', '--git-dir', '--work-tree', '--namespace', '--super-prefix', '--list-cmds'])
 
 const basename = (word) => word.slice(word.lastIndexOf('/') + 1)
+const packageBin = (spec) => {
+  const version = spec.lastIndexOf('@')
+  const name = version > 0 ? spec.slice(0, version) : spec
+  return PACKAGE_BINS.get(name) ?? basename(name)
+}
 
 function shellProblem(command) {
   for (const { name, args, unquote } of commandsIn(command)) {
@@ -353,12 +363,11 @@ function commandOf(words, unquote) {
       continue
     }
     const word = open.replace(/^\\/, '')
-    let name = basename(word)
-    if (runner) name = name.split('@')[0]
-    const npmExec = name === 'npm' && ['exec', 'x'].includes(words[at + 1])
-    const takesValue = npmExec ? RUNNER : WRAPPERS.get(name)
+    const name = runner ? packageBin(word) : basename(word)
+    const verbRunner = RUNNER_VERBS.get(name)?.includes(words[at + 1]) ?? false
+    const takesValue = verbRunner ? RUNNER : WRAPPERS.get(name)
     if (!takesValue) return { name, args: words.slice(at + 1) }
-    at += npmExec ? 2 : 1
+    at += verbRunner ? 2 : 1
     while (at < words.length && words[at].startsWith('-') && words[at] !== '-') {
       if (words[at] === '--') { at++; break }
       if (name === 'command' && LOOKUP.test(words[at])) return null
