@@ -5,15 +5,17 @@
 //
 // What it holds: a committed ref lands in <dest>/<version>-<sha12>/flow/ with its agy manifest;
 // plugins.json keeps its other keys and entries and gains exactly one flow entry, which a re-run
-// replaces; HEAD with a dirty plugins/flow is refused and an explicit --ref is not; a ref without
-// the agy manifest, an unreadable plugins.json and a bad flag are refused; --dry-run writes nothing.
+// replaces; a version directory that exists is reused, never rewritten; HEAD with a dirty
+// plugins/flow is refused and an explicit --ref is not; a ref without the agy manifest, a ref that
+// holds a symlink, an unreadable plugins.json and a bad flag are refused; plugins.json is written
+// through a symlink; `~` in a flag is the home directory; --dry-run writes nothing.
 // Run: node test/flow/smoke-install-agy.mjs
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const SOURCE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'plugins', 'flow')
@@ -76,7 +78,7 @@ try {
   {
     const result = succeeded(install(), 'a first install')
     const path = join(dest, `${version}-${first.slice(0, 12)}`)
-    assert.deepEqual(result, { ok: true, ref: 'HEAD', sha: first, version, path, pluginsJson, replaced: [], alsoLoadsFlow: [], dryRun: false })
+    assert.deepEqual(result, { ok: true, ref: 'HEAD', sha: first, version, path, pluginsJson, replaced: [], alsoLoadsFlow: [], reused: false, dryRun: false })
     assert.deepEqual(readdirSync(path), ['flow'], 'the version directory holds flow alone')
     for (const file of ['.antigravity-plugin/plugin.json', 'hooks.json', 'hooks/scripts/agy-guard.mjs', 'charter/charter.md']) {
       assert.equal(readFileSync(join(path, 'flow', file), 'utf8'), committed(first, `plugins/flow/${file}`), file)
@@ -85,9 +87,19 @@ try {
     assert.deepEqual(readdirSync(dest), [`${version}-${first.slice(0, 12)}`], 'staging left behind')
     ok(`HEAD installs into <dest>/${version}-<sha12>/flow/ with its agy manifest, and plugins.json keeps inherits and the unrelated entry and gains one flow entry`)
 
-    succeeded(install(), 'the same commit again')
+    const inode = statSync(join(path, 'flow')).ino
+    writeFileSync(join(path, 'flow', 'left-by-a-running-session'), 'x\n')
+    assert.equal(succeeded(install('--dry-run'), 'a dry run of the same commit').reused, true)
+    const repeat = succeeded(install(), 'the same commit again')
+    assert.deepEqual(repeat, { ok: true, ref: 'HEAD', sha: first, version, path, pluginsJson, replaced: [path], alsoLoadsFlow: [], reused: true, dryRun: false })
+    assert.equal(statSync(join(path, 'flow')).ino, inode, 'the same commit again replaced the version directory')
+    assert.ok(existsSync(join(path, 'flow', 'left-by-a-running-session')), 'the same commit again rewrote the version directory')
     assert.deepEqual(readJson(pluginsJson).entries, [UNRELATED, { path, include_only: ['flow'] }])
-    ok('installing the same commit again leaves one flow entry')
+    writeFileSync(pluginsJson, JSON.stringify({ inherits: INHERITS, entries: [UNRELATED] }, null, 2))
+    assert.equal(succeeded(install(), 'the same commit with its entry gone').reused, true)
+    assert.deepEqual(readJson(pluginsJson), { inherits: INHERITS, entries: [UNRELATED, { path, include_only: ['flow'] }] })
+    rmSync(join(path, 'flow', 'left-by-a-running-session'))
+    ok('installing the same commit again reuses its version directory untouched, says so, and only writes plugins.json, which keeps one flow entry')
 
     writeFileSync(join(flow, 'NOTICE'), `${readFileSync(join(flow, 'NOTICE'), 'utf8')}\nsmoke change\n`)
     refused(install(), /uncommitted changes/, 'HEAD with a modified file')
@@ -108,6 +120,7 @@ try {
     const dry = succeeded(install('--ref', second, '--dry-run'), 'a dry run')
     const next = join(dest, `${version}-${second.slice(0, 12)}`)
     assert.equal(dry.path, next)
+    assert.equal(dry.reused, false)
     assert.deepEqual(dry.replaced, [path])
     assert.equal(existsSync(next), false, 'a dry run wrote the version directory')
     assert.deepEqual(readJson(pluginsJson).entries, [UNRELATED, { path, include_only: ['flow'] }], 'a dry run wrote plugins.json')
@@ -121,6 +134,39 @@ try {
     assert.ok(existsSync(path), 'the replaced version directory was removed')
     git('checkout', '--', 'plugins/flow/NOTICE')
     ok('an explicit --ref installs that commit despite a dirty tree, and replaces the earlier flow entry while its directory stays')
+
+    symlinkSync('/etc/hostname', join(flow, 'docs-link'))
+    const linked = commit('a flow commit that holds a symlink')
+    const before = readFileSync(pluginsJson, 'utf8')
+    refused(install('--ref', linked), /holds a symlink \(plugins\/flow\/docs-link\)/, 'a commit that holds a symlink')
+    assert.deepEqual(readdirSync(dest).sort(), [`${version}-${first.slice(0, 12)}`, `${version}-${second.slice(0, 12)}`].sort(), 'a refused install left a version directory or staging behind')
+    assert.equal(readFileSync(pluginsJson, 'utf8'), before, 'a refused install wrote plugins.json')
+    rmSync(join(flow, 'docs-link'))
+    commit('drop the symlink')
+    ok('a commit whose plugins/flow holds a symlink is refused, with staging removed and plugins.json as it was')
+  }
+
+  {
+    const real = join(tmp, 'dotfiles', 'plugins.json')
+    mkdirSync(dirname(real), { recursive: true })
+    writeFileSync(real, readFileSync(pluginsJson, 'utf8'))
+    rmSync(pluginsJson)
+    symlinkSync(real, pluginsJson)
+    const result = succeeded(install(), 'a plugins.json that is a symlink')
+    assert.ok(lstatSync(pluginsJson).isSymbolicLink(), 'the install replaced the plugins.json symlink with a file')
+    assert.deepEqual(readJson(real).entries, [UNRELATED, { path: result.path, include_only: ['flow'] }], 'the install did not write through the symlink')
+    assert.deepEqual(readdirSync(dirname(real)), ['plugins.json'], 'a temporary file was left beside the real plugins.json')
+    rmSync(pluginsJson)
+    writeFileSync(pluginsJson, readFileSync(real, 'utf8'))
+    ok('a plugins.json that is a symlink stays one, and the file it names gets the entry')
+
+    const home = succeeded(install('--dest', '~/agy-dest', '--plugins-json', '~/agy-config/plugins.json'), 'flags that start with ~')
+    assert.equal(home.path, join(env.HOME, 'agy-dest', basename(result.path)))
+    assert.equal(home.pluginsJson, join(env.HOME, 'agy-config', 'plugins.json'))
+    assert.ok(existsSync(join(home.path, 'flow', 'hooks.json')), '--dest ~/... did not install under HOME')
+    assert.deepEqual(readJson(home.pluginsJson), { entries: [{ path: home.path, include_only: ['flow'] }] })
+    assert.equal(existsSync(join(tmp, '~')), false, 'a ~ flag made a directory named ~')
+    ok('a leading ~ in --dest and --plugins-json is the home directory')
   }
 
   refused(install('--ref', bare), /no readable plugins\/flow\/\.antigravity-plugin\/plugin\.json/, 'a commit without the agy manifest')
@@ -135,6 +181,14 @@ try {
     assert.deepEqual(result.alsoLoadsFlow, [foreign.path])
     assert.deepEqual(readJson(pluginsJson).entries.slice(0, 2), [UNRELATED, foreign], 'a foreign flow entry was dropped')
     ok('another entry that loads flow is kept and reported under alsoLoadsFlow')
+
+    const scanned = { path: join(repo, 'plugins') }
+    const excluded = { path: join(repo, 'plugins'), exclude: ['flow'] }
+    const both = { path: join(tmp, 'checkout', 'plugins'), include_only: ['flow', 'unslop'], exclude: ['flow'] }
+    writeFileSync(pluginsJson, JSON.stringify({ entries: [UNRELATED, scanned, excluded, both] }))
+    assert.deepEqual(succeeded(install(), 'entries that exclude flow').alsoLoadsFlow, [scanned.path])
+    writeFileSync(pluginsJson, before)
+    ok('an entry whose exclude names flow is not reported under alsoLoadsFlow, and the same folder without the exclude is')
 
     writeFileSync(pluginsJson, '{ not json')
     refused(install(), /cannot be read as JSON/, 'a malformed plugins.json')
@@ -152,8 +206,8 @@ try {
     assert.equal(run.status, 2, `${args.join(' ')}: exit ${run.status}`)
     assert.match(run.stderr, /^usage: install-agy\.mjs/)
   }
-  assert.equal(existsSync(join(env.HOME, '.gemini')) || existsSync(join(env.HOME, '.local')), false, 'the installer wrote under HOME')
-  ok('a bad flag exits 2 with the usage line, and nothing was written under HOME')
+  assert.equal(existsSync(join(env.HOME, '.gemini')) || existsSync(join(env.HOME, '.local')), false, 'the installer wrote to its default paths under HOME')
+  ok('a bad flag exits 2 with the usage line, and nothing was written to the default ~/.gemini or ~/.local')
 } finally {
   rmSync(tmp, { recursive: true, force: true })
 }

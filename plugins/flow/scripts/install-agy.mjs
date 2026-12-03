@@ -13,24 +13,32 @@
 //   --ref           the commit to install, default HEAD. Only HEAD refuses a dirty tree, because
 //                   only HEAD can be mistaken for the files on disk; a dirty plugins/flow, untracked
 //                   files included, would not be what gets installed.
-//   --dest          default ~/.local/share/flow/agy
-//   --plugins-json  default ~/.gemini/config/plugins.json
+//   --dest          default ~/.local/share/flow/agy; a leading ~ is the home directory
+//   --plugins-json  default ~/.gemini/config/plugins.json; a leading ~ is the home directory
 //   --dry-run       resolve and report, write nothing
 //
 // The version is the one in plugins/flow/.antigravity-plugin/plugin.json at that commit, and a
-// commit without that manifest is refused. plugins.json keeps every key and entry it held, except
-// an earlier entry this installer wrote: one whose path is a `<version>-<sha12>` directory directly
-// under --dest and whose include_only is exactly ["flow"]. That entry is replaced; its directory
-// stays on disk. An unreadable plugins.json is refused, never overwritten. Any other entry that can
-// load flow is reported under `alsoLoadsFlow`, because agy would then load two copies.
+// commit without that manifest is refused. So is one whose plugins/flow holds a symlink: flow ships
+// none, and a link would point the installed copy back outside it.
+//
+// A `<version>-<sha12>` directory that already exists is reused as it stands and reported as
+// `reused`. It is never deleted or rewritten, because an agy session may be running its hooks from
+// it, and agy blocks every tool call whose hook is missing.
+//
+// plugins.json keeps every key and entry it held, except an earlier entry this installer wrote: one
+// whose path is a `<version>-<sha12>` directory directly under --dest and whose include_only is
+// exactly ["flow"]. That entry is replaced; its directory stays on disk. An unreadable plugins.json
+// is refused, never overwritten, and one that is a symlink is written through to the file it names.
+// Any other entry that can load flow is reported under `alsoLoadsFlow`, because agy would then load
+// two copies; an entry whose `exclude` names flow cannot.
 //
 // Prints one JSON line on stdout: {"ok":true,...} with exit 0, or {"ok":false,"error":...} with
 // exit 1. A usage error exits 2.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const USAGE = 'usage: install-agy.mjs [--ref <rev>] [--dest <dir>] [--plugins-json <file>] [--dry-run]'
@@ -71,9 +79,9 @@ function install({ ref, dest, pluginsJson, dryRun }) {
   const version = manifest?.version
   if (typeof version !== 'string' || !INSTALLED.test(`${version}-${sha.slice(0, 12)}`)) throw new Error(`${MANIFEST} at ${sha.slice(0, 12)} has no usable version`)
 
-  const root = resolve(dest)
+  const root = resolve(expandHome(dest))
   const path = join(root, `${version}-${sha.slice(0, 12)}`)
-  const configFile = resolve(pluginsJson)
+  const configFile = resolve(expandHome(pluginsJson))
   let config = { entries: [] }
   if (existsSync(configFile)) {
     try { config = JSON.parse(readFileSync(configFile, 'utf8')) } catch (error) { throw new Error(`${configFile} cannot be read as JSON (${error.message}); fix it by hand, nothing was written`) }
@@ -84,29 +92,38 @@ function install({ ref, dest, pluginsJson, dryRun }) {
     dirname(resolve(expandHome(entry.path))) === root && INSTALLED.test(basename(entry.path)) &&
     Array.isArray(entry.include_only) && entry.include_only.length === 1 && entry.include_only[0] === 'flow'
   const replaced = entries.filter(ours).map((entry) => entry.path)
-  const alsoLoadsFlow = entries.filter((entry) => !ours(entry) && plainObject(entry) && typeof entry.path === 'string' &&
+  const excludesFlow = (entry) => Array.isArray(entry.exclude) && entry.exclude.includes('flow')
+  const alsoLoadsFlow = entries.filter((entry) => !ours(entry) && plainObject(entry) && typeof entry.path === 'string' && !excludesFlow(entry) &&
     (Array.isArray(entry.include_only) ? entry.include_only.includes('flow') : existsSync(join(resolve(expandHome(entry.path)), 'flow'))))
     .map((entry) => entry.path)
   const next = { ...config, entries: [...entries.filter((entry) => !ours(entry)), { path, include_only: ['flow'] }] }
+  const reused = existsSync(path)
 
   if (!dryRun) {
-    mkdirSync(root, { recursive: true })
-    const staging = mkdtempSync(join(root, '.staging-'))
-    try {
-      const archive = execFileSync('git', ['-C', repo, 'archive', '--format=tar', sha, PLUGIN], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 })
-      execFileSync('tar', ['-x', '-C', staging], { input: archive, stdio: ['pipe', 'ignore', 'pipe'] })
-      if (!existsSync(join(staging, MANIFEST))) throw new Error(`the archive of ${sha.slice(0, 12)} holds no ${MANIFEST}`)
-      rmSync(path, { recursive: true, force: true })
-      renameSync(join(staging, 'plugins'), path)
-    } finally {
-      rmSync(staging, { recursive: true, force: true })
-    }
+    if (!reused) extract({ repo, sha, root, path })
     mkdirSync(dirname(configFile), { recursive: true })
-    const temp = `${configFile}.${process.pid}.tmp`
+    let target = configFile
+    try { target = realpathSync(configFile) } catch {}
+    const temp = `${target}.${process.pid}.tmp`
     writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`)
-    renameSync(temp, configFile)
+    renameSync(temp, target)
   }
-  return { ok: true, ref, sha, version, path, pluginsJson: configFile, replaced, alsoLoadsFlow, dryRun }
+  return { ok: true, ref, sha, version, path, pluginsJson: configFile, replaced, alsoLoadsFlow, reused, dryRun }
+}
+
+function extract({ repo, sha, root, path }) {
+  mkdirSync(root, { recursive: true })
+  const staging = mkdtempSync(join(root, '.staging-'))
+  try {
+    const archive = execFileSync('git', ['-C', repo, 'archive', '--format=tar', sha, PLUGIN], { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024 })
+    execFileSync('tar', ['-x', '-C', staging], { input: archive, stdio: ['pipe', 'ignore', 'pipe'] })
+    if (!existsSync(join(staging, MANIFEST))) throw new Error(`the archive of ${sha.slice(0, 12)} holds no ${MANIFEST}`)
+    const link = readdirSync(staging, { recursive: true, withFileTypes: true }).find((entry) => entry.isSymbolicLink())
+    if (link) throw new Error(`${sha.slice(0, 12)} holds a symlink (${relative(staging, join(link.parentPath, link.name))}), and flow ships none, so nothing was installed`)
+    renameSync(join(staging, 'plugins'), path)
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
 }
 
 const options = parse(process.argv.slice(2))
