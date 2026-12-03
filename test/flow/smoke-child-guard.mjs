@@ -145,7 +145,7 @@ const ALLOWED_MCP = {
   codex: T3_READS.map((tool) => `${T3.codex}${tool}`),
 }
 const SPAWNS = {
-  claude: ['Agent', 'Task', 'Workflow'],
+  claude: ['Agent', 'Task', 'Workflow', 'SendMessage', 'CronCreate', 'RemoteTrigger', 'ScheduleWakeup'],
   codex: ['spawn_agent', 'collaborationspawn_agent', 'collaborationsend_input', 'multi_agent.spawn_agent'],
 }
 const QUESTIONS = { claude: ['AskUserQuestion'], codex: ['request_user_input', 'request_user_input_async'] }
@@ -277,6 +277,8 @@ try {
   {
     const session = bindCodex(promptCall(randomUUID(), TASK))
     denied(guard('pre', 'codex', preCall('codex', session, 'request_user_input', { questions: [] })), /\(no human questions\)/, 'no banner')
+    const linked = bindCodex(promptCall(randomUUID(), PROMPTS.ui.prompt.replace(/" sent this message/, '" on linked environment "Home Box" sent this message')))
+    assert.ok(existsSync(indexFile(linked)), 'a banner naming a linked environment did not bind')
     const bare = bindCodex(promptCall(randomUUID(), MARKER))
     assert.ok(existsSync(indexFile(bare)))
     const before = readdirSync(dirname(indexFile(session))).length

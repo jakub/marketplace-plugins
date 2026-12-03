@@ -37,7 +37,7 @@ export const CHILD_CONTEXT = 'The orchestrator half of the flow charter does not
 
 const CHILD_THREAD = 'thread:delegated-task:'
 const T3_PREFIX = { claude: 'mcp__t3-code__', codex: 'mcp__t3_code__', antigravity: 'mcp_t3-code_' }
-const BANNER = /^\[T3 Code: the agent in T3 thread "[^"\s]+" sent this message, not the user\.\]\n\n/
+const BANNER = /^\[T3 Code: the agent in T3 thread "[^"\s]+"(?: on linked environment "[^"\n]+")? sent this message, not the user\.\]\n\n/
 const SESSION = /^[A-Za-z0-9._-]{1,128}$/
 const RETENTION_MS = 14 * 86_400_000
 

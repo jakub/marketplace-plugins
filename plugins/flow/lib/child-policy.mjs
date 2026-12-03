@@ -53,7 +53,7 @@ const HOSTS = {
   claude: {
     mcp: 'mcp__',
     docs: CONTEXT7,
-    spawns: oneOf('Agent', 'Task', 'Workflow'),
+    spawns: oneOf('Agent', 'Task', 'Workflow', 'SendMessage', 'CronCreate', 'RemoteTrigger', 'ScheduleWakeup'),
     questions: oneOf('AskUserQuestion'),
     resources: oneOf('ListMcpResourcesTool', 'ReadMcpResourceTool', 'ReadMcpResourceDirTool'),
     shell: { tool: 'Bash', field: 'command' },
