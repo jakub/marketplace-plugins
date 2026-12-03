@@ -30,6 +30,8 @@ node <plugin-root>/scripts/codex-trust.mjs
 
 Codex skips a hook it doesn't trust and says nothing, so on any other exit a Codex child would run with no child guard. Send no Codex children, and tell the user what the listing printed (`reference.md` §Codex hook trust has the approval steps).
 
+The listing checks the Codex install your shell sees, which is its `CODEX_HOME` and the `codex` on its `PATH`. If the T3 Codex instance you send to runs with its own home or binary, set the same `CODEX_HOME` for the check and put that `codex` first on `PATH`. An exit 0 for one install says nothing about another.
+
 ## 2. Call `delegate_task`
 
 Flow's parent guard checks every `delegate_task` call on all three hosts and denies any call that breaks these rules:
