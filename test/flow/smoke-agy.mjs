@@ -200,8 +200,15 @@ try {
       [{ target: { server: 't3-code', name: 'delegate_task' }, input: delegate }, 'delegate_task'],
       [{ name: 'mcp_t3-code_delegate_task' }, 'delegate_task'],
       [{ ServerName: 'T3-Code', ToolName: 'delegate_task' }, 'delegate_task'],
-      [{ ServerName: 'other', ToolName: 'mcp_t3-code_pull_request_merge' }, 'pull_request_merge'],
-      [{ ServerName: 'other', ToolName: 'x', Arguments: { via: 't3-code', call: 'delegate_task' } }, 'delegate_task'],
+      [{ ServerName: '', ToolName: 'delegate_task', Arguments: delegate }, 'delegate_task'],
+      [{ server: '', tool: 'pull_request_merge' }, 'pull_request_merge'],
+      [{ serverName: '', toolName: 'delegate_task' }, 'delegate_task'],
+      [{ ServerName: 7, ToolName: 'delegate_task' }, 'delegate_task'],
+      [{ ServerName: null, ToolName: 'pull_request_merge' }, 'pull_request_merge'],
+      [{ ServerName: ['other'], ToolName: 'delegate_task' }, 'delegate_task'],
+      [{ ServerName: 'other', server: 't3-code', tool: 'delegate_task' }, 'delegate_task'],
+      [{ ServerName: 'other', serverName: '', ToolName: 'pull_request_merge' }, 'pull_request_merge'],
+      [{ ServerName: 'my-t3', ToolName: 'delegate_task' }, 'delegate_task'],
     ]) {
       const reason = denied(guard(call('call_mcp_tool', args)), /^flow: `call_mcp_tool` would run T3's /, `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
       assert.ok(reason.includes(`\`mcp_t3-code_${tool}\``), `the denial does not name mcp_t3-code_${tool}`)
@@ -212,8 +219,13 @@ try {
     for (const args of [
       { ServerName: 't3-code', ToolName: 'read_issue', Arguments: { number: 57 } }, { ServerName: 'github', ToolName: 'pull_request_merge', Arguments: {} },
       { ServerName: 'context7', ToolName: 'query-docs', Arguments: { query: 'how does delegate_task set runtimeMode' } }, { ServerName: 'context7', ToolName: 'query-docs', Arguments: {} }, {},
+      { ServerName: 'context7', ToolName: 'query-docs', Arguments: { query: 'how does T3 Code run delegate_task in t3-code' } },
+      { server: 'github', tool: 'pull_request_merge', arguments: { note: 'not the T3 one' } },
+      { ServerName: 'other', ToolName: 'mcp_t3-code_pull_request_merge' },
+      { ServerName: 'other', ToolName: 'x', Arguments: { via: 't3-code', call: 'delegate_task' } },
+      { ServerName: '', ToolName: 'read_issue' },
     ]) allowed(guard(call('call_mcp_tool', args)), `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
-    ok('outside a child, call_mcp_tool is denied when its arguments name T3\'s delegate_task or pull_request_merge under any key, or are no object, with a reason naming the mcp_t3-code_ tool; a call that names another server under a known key and T3 nowhere runs, and so does one that names neither tool')
+    ok('outside a child, call_mcp_tool is denied when its arguments name T3\'s delegate_task or pull_request_merge under any key, or are no object, with a reason naming the mcp_t3-code_ tool; the one such call that runs carries a server key (ServerName, server, serverName) and every one it carries holds a name that is not T3\'s, whatever the rest of its arguments say, so an empty or missing server name vouches for nothing; a call that names neither tool runs')
   }
 
   section('merges read the payload\'s directory, never the hook\'s')
@@ -241,7 +253,12 @@ try {
     allowed(shell('gh pr merge 12 --squash', plain), 'gh pr merge in a plain repo, hook started in a managed one')
     denied(shell('gh pr -R o/r merge 12', managed), /it runs `gh pr merge`.*land-merge\.mjs/s, 'gh pr -R <origin> merge in a managed repo')
     denied(shell('(bash -c "gh pr merge 12")', managed), /land-merge\.mjs/, 'a merge in a shell string in a subshell, in a managed repo')
-    for (const line of ['gh pr merge 12 -R someone/else', 'gh pr --repo someone/else merge 12', 'gh pr merge https://github.com/someone/else/pull/12']) {
+    denied(shell('gh pr -Ro/r merge 12', managed), /it runs `gh pr merge`.*land-merge\.mjs/s, 'gh pr -R<origin> merge in a managed repo')
+    denied(shell('(cd $WT && gh pr merge 12 -R o/r)', managed), /it runs `gh pr merge`.*land-merge\.mjs/s, 'a merge whose -R <origin> closes a subshell, in a managed repo')
+    denied(shell('env -Sgh pr merge 12', managed), /land-merge\.mjs/, 'a merge as the inline value of env -S, in a managed repo')
+    denied(shell('gh pr merge 12 --body "see https://github.com/someone/else/pull/3"', managed), /land-merge\.mjs/, 'a merge whose body holds another repository\'s pull request URL, in a managed repo')
+    for (const line of ['gh pr merge 12 --body "see https://github.com/someone/else/pull/3"', '(cd $WT && gh pr merge 12 -R o/r)', 'gh pr merge 12 -Ro/r']) allowed(shell(line, plain), `${line} in a plain repo`)
+    for (const line of ['gh pr merge 12 -R someone/else', 'gh pr --repo someone/else merge 12', 'gh pr merge https://github.com/someone/else/pull/12', 'gh pr merge 12 -Rsomeone/else', 'gh pr -Rsomeone/else merge 12', '(cd $WT && gh pr merge 12 -R someone/else)']) {
       for (const dir of [plain, managed]) denied(shell(line, dir), ELSEWHERE, `${line} from ${dir === plain ? 'a plain' : 'a managed'} checkout`)
     }
     allowed(shell('gh pr merge 12 -R o/r', plain), 'gh pr merge -R <origin> in a plain repo')
@@ -285,9 +302,14 @@ try {
       denied(guard(call('run_command', { CommandLine: line })), /cannot take back.*publication from a session is blocked/s, line)
     }
     allowed(guard(call('run_command', { CommandLine: 'cargo publish --dry-run' })), 'a dry run')
+    allowed(guard(call('run_command', { CommandLine: '(cd $WT && cargo publish --dry-run)' })), 'a dry run that closes a subshell')
+    denied(guard(call('run_command', { CommandLine: 'env -Scargo publish' })), /cannot take back/, 'a publish as the inline value of env -S')
     ok('registry publication is a deny on agy, not an ask, and a dry run runs')
 
     denied(guard(call('run_command', { CommandLine: 'git push --force origin main' })), /no bare force-push/, 'force-push')
+    denied(guard(call('run_command', { CommandLine: '(cd $WT && git push -f)' })), /no bare force-push/, 'a force-push that closes a subshell')
+    denied(guard(call('run_command', { CommandLine: '(cd $WT && git checkout .)' })), /discard every uncommitted change/, 'a checkout . that closes a subshell')
+    denied(child(call('run_command', { CommandLine: 'env -Scodex exec x' })), /^flow child \(no model through the shell\)/, 'a child\'s model CLI as the inline value of env -S')
     denied(guard(call('run_command', { CommandLine: 'git commit --no-verify -m x' })), /no --no-verify/, '--no-verify')
     denied(guard(call('run_command', { CommandLine: 'git commit -m "x\n\nCo-Authored-By: X"' })), /no commit trailers/, 'a trailer')
     denied(guard(call('run_command', { CommandLine: 'gh issue create --title x' })), /^no-backlog policy \(flow\)/, 'gh issue create')

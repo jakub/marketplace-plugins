@@ -35,8 +35,11 @@
 //                         refused for the same reason. Its argument names have not been read from
 //                         a live payload, so the call is refused when its arguments are no object,
 //                         or name either tool anywhere in their JSON. The one call let through
-//                         with such a name is another server's: its server is under a key this
-//                         knows and nothing in it names T3.
+//                         with such a name is another server's, told by its server keys alone
+//                         (ServerName, server, serverName): it carries at least one, and each one
+//                         it carries holds a name that is not T3's. An empty or missing server
+//                         name vouches for nothing, and what the rest of the arguments say, a
+//                         docs query about T3 for one, changes nothing.
 //   shellText             the text a call hands a shell, so an adapter can put it through every
 //                         shell rule: the shell tool's command, and input written to a shell that
 //                         is already running (Codex `write_stdin`, Antigravity `manage_task` with
@@ -169,8 +172,9 @@ export function delegateTaskProblem(toolInput) {
 }
 
 // The shell rules are a guardrail, not a parser. Each one reads hook-policy's segments(): every
-// segment of the command as its words, and a string that a shell, eval or `env -S` runs read again
-// as segments of its own. A quoted string or a heredoc body is one opaque placeholder inside its
+// segment of the command as its words, a string that a shell, eval or `env -S` runs read again
+// as segments of its own, and the value attached to `env -S` or `--split-string=` set apart as the
+// word it runs. A quoted string or a heredoc body is one opaque placeholder inside its
 // word, so a quoted value keeps its place (`git -C "$WT" push` is still `-C`, a value, `push`) and
 // quoted text never reads as a command. A redirection goes with its target and leaves the word it
 // is attached to (`git push>log` is `git push`). A rule looks at the command word: the first word
@@ -182,14 +186,15 @@ export function delegateTaskProblem(toolInput) {
 // dropped, however many and however spaced (`( (git push) )`), and hook-policy reads a shell,
 // eval or env right after a `(` as it does after a space.
 // That catches the plain forms a child writes, `git push`, `env codex`, `(git push)`, `if git
-// push; then`, `bash -c "gh pr create"`, `(bash -c "git push")`. It does not catch a command
-// word, subcommand or flag that is quoted, escaped or expanded, a command run by `source`, a
-// command substitution or a command built at run time, a find command after the first `\;` of its
-// -exec, a command a wrapper off the list runs, or the exotic syntax ACCEPTED_GAPS lists: a fd
-// duplication or close inside a command (`git <&0 push`), a case arm written `x)git push` or
-// `x ) git push`, a shell given --rcfile or --init-file ahead of -c, and an unquoted -c word
-// after an option cluster. test/flow/smoke-child-guard.mjs asserts those forms stay allowed in
-// ACCEPTED_GAPS, so a change to the gap is a deliberate one. Don't grow a shell lexer here.
+// push; then`, `bash -c "gh pr create"`, `(bash -c "git push")`, `env -Scodex exec`. It does not
+// catch a command word, subcommand or flag that is quoted, escaped or expanded, a command run by
+// `source`, a command substitution or a command built at run time, a find command after the first
+// `\;` of its -exec, a command a wrapper off the list runs, or the exotic syntax ACCEPTED_GAPS
+// lists: a fd duplication or close inside a command (`git <&0 push`), a case arm written
+// `x)git push` or `x ) git push`, a shell given --rcfile or --init-file ahead of -c, and an
+// unquoted -c word after an option cluster. test/flow/smoke-child-guard.mjs asserts those forms
+// stay allowed in ACCEPTED_GAPS, so a change to the gap is a deliberate one. Don't grow a shell
+// lexer here.
 //
 // A placeholder's text is read back for four values the plain form quotes, and nowhere else: a
 // VAR=value word (`env "X=1" codex`), `gh api`'s method (`-X "GET"`), the words of a script a
@@ -295,9 +300,9 @@ export function mcpCallProblem(toolInput) {
   const text = JSON.stringify(toolInput)
   const tool = [...GUARDED_T3].find((name) => text.includes(name))
   if (tool === undefined) return null
-  const server = ['ServerName', 'server', 'serverName'].map((key) => toolInput[key]).find((value) => typeof value === 'string')
-  if (server !== undefined && !/t3/i.test(text)) return null
-  return detourProblem('antigravity', tool, '`call_mcp_tool`')
+  const servers = ['ServerName', 'server', 'serverName'].map((key) => toolInput[key]).filter((value) => value !== undefined)
+  const elsewhere = servers.length > 0 && servers.every((name) => typeof name === 'string' && name !== '' && !/t3/i.test(name))
+  return elsewhere ? null : detourProblem('antigravity', tool, '`call_mcp_tool`')
 }
 
 const detourProblem = (host, tool, via) =>
