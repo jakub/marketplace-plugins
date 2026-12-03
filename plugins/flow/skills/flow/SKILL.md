@@ -18,7 +18,7 @@ Also here: `templates/` holds the seed files for setup.
 
 ## Setup
 
-Setup changes the current repository and its GitHub labels. It installs nothing on the machine: the Codex dispatcher and Codex hook trust are host setup, and the delegate skill's `reference.md` covers both. Every step is idempotent. Skip what already exists and conforms, and report what you created.
+Setup changes the current repository and its GitHub labels. It installs nothing on the machine: Codex hook trust (`scripts/codex-trust.mjs`) and the Antigravity install (`scripts/install-agy.mjs`) are host setup, covered in `delegate`'s `reference.md` and `AGENTS.md`. Every step is idempotent. Skip what already exists and conforms, and report what you created.
 
 1. **Preconditions.** A git repo (stop if not), `gh` signed in, and an origin remote.
 2. **Repo `AGENTS.md`.** Create it from `templates/repo-agents.md`, then `ln -s AGENTS.md CLAUDE.md`. Keep it around 40 lines, pointing at `context.md` and `docs/adr/` instead of copying them. Its `## Contexts` section is the context map.
@@ -26,7 +26,7 @@ Setup changes the current repository and its GitHub labels. It installs nothing 
 4. **ADRs.** Create `docs/adr/` with a `0000-template.md`.
 5. **Labels.** Run the `labels` subcommand.
 6. **Known flakes.** Create an empty `.github/known-flakes.txt`. The merge gate reads it from the base branch, never from the PR: one entry per line, a bare check name or `check-name:test_name`, naming what the repo merges through on purpose.
-7. **Merge enforcement.** Create `.flow/managed` with one line that says the file opts the repository into flow's merge guard. Once it's committed, both publish guards deny a raw pull request merge and name `scripts/land-merge.mjs`. The guards read the file from the commit at `HEAD`, so an uncommitted file enrolls nothing. Commit it with the rest of setup. Pushing that commit is the user's call.
+7. **Merge enforcement.** Create `.flow/managed` with one line that says the file opts the repository into flow's merge guard. Once it's committed, every host's guards deny a raw pull request merge (both shell commands and `pull_request_merge`) and name `scripts/land-merge.mjs`. The guards read the file from the commit at `HEAD`, so an uncommitted file enrolls nothing. Commit it with the rest of setup. Pushing that commit is the user's call.
 8. **Report** a checklist: what you created, what already conformed, and what needs the user's call. Name every file that is still uncommitted. Report merge enforcement as on only when `git ls-tree --name-only HEAD -- .flow/managed` prints the path. Otherwise report it as pending until `.flow/managed` is committed.
 
 ## The doc stack

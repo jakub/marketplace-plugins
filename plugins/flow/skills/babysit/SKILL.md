@@ -1,7 +1,7 @@
 ---
 name: babysit
 description: Watch one open PR through CI and review bots until it's ready to land, fixing the real findings along the way. Never merges. Use when the user asks to monitor, watch or babysit a PR.
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, Agent, TaskOutput, TaskStop, SendMessage, Monitor, PushNotification, AskUserQuestion, Skill, mcp__plugin_flow_flow_delegate__delegate_to_codex, mcp__plugin_flow_flow_delegate__delegation_result, mcp__plugin_flow_flow_delegate__delegation_cancel, mcp__plugin_flow_flow_delegate__delegation_steer, mcp__plugin_flow_flow_delegate__delegation_doctor, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__watch_pull_request, mcp__t3-code__unwatch_pull_request, mcp__t3-code__schedule_task, mcp__t3-code__delete_scheduled_task, mcp__t3-code__t3_thread_send, mcp__t3-code__pull_request_read, mcp__t3-code__pull_request_respond, mcp__t3-code__ci_logs, mcp__t3-code__ci_rerun
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, Agent, TaskOutput, TaskStop, SendMessage, Monitor, PushNotification, AskUserQuestion, Skill, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__watch_pull_request, mcp__t3-code__unwatch_pull_request, mcp__t3-code__schedule_task, mcp__t3-code__delete_scheduled_task, mcp__t3-code__t3_thread_send, mcp__t3-code__pull_request_read, mcp__t3-code__pull_request_respond, mcp__t3-code__ci_logs, mcp__t3-code__ci_rerun
 ---
 
 # babysit
@@ -41,7 +41,7 @@ GOOD
 
 > ✅ Not reachable: `parse()` returns early on empty input at `src/frame.rs:88`, before the index this comment flags.
 
-A review pass is clean only when it covers the whole pinned diff, lists what it read and skipped, and leaves no `grounded-unresolved` finding or open user decision. Code fixes require a fresh pass; rejections don't. A seat's `valid` close verifies its envelope, not that the pass was clean.
+A review pass is clean only when it covers the whole pinned diff, passes `scripts/review-check.mjs`, and leaves no `grounded-unresolved` finding or open user decision. Code fixes require a fresh pass; rejections don't. A passing `review-check.mjs` run verifies diff coverage, not that the pass was clean.
 
 Reply and resolve with the right tool for your host:
 
@@ -61,11 +61,11 @@ Each round runs from new activity to pushed fixes and answered threads:
    - prior dispositions labelled *user-settled* or *orchestrator call* with one-line reasons, or "none";
    - prep's "considered, not adopted" list, or "none";
    - a check that any added code comment has a clear one-line justification in its commit or seat report and isn't narrating code, excusing a defect, or replacing an ADR;
-   - checks this reviewer's route can't run (see `delegate` `reference.md` §T3 seats: posture and identity), reported as not run rather than a pass or finding.
+   - checks this reviewer's route can't run (such as network-off or sandboxed checks), reported as not run rather than a pass or finding.
 5. **Push once**, then reply to and resolve the round's threads, citing the pushed SHA (and including the annotated image if a browser-rendered view changed).
 6. **Wait, then gather.** Gather once CI finishes and reviewers respond. Only a clean pass (§Triage) marks the PR clean.
 
-Fix small findings yourself, and hand larger rounds to a write seat (`delegate_task` in T3 Code, `flow:implementer` in Claude Code, native spawn in Codex). In T3 Code, open reviews with `seat.mjs open --access review` (and unseated `delegate_task` for `Neon` per `delegate` §5); outside T3, use `flow_delegate` `adversarial-review`.
+Fix small findings yourself, and hand larger rounds to a write seat (`delegate_task` in T3 Code, `flow:implementer` in Claude Code, native spawn in Codex). In T3 Code, run cross-family reviews through `delegate_task` in a detached review worktree and verify coverage with `scripts/review-check.mjs` (`delegate` §3). Outside T3, cross-family review isn't available; stop and tell the user to run in T3 when cross-family review is required.
 
 A fix round is one batch of code changes made in response to review (replies, rejections, and investigations don't count). The breaker caps runs at **3 fix rounds on `low` and 5 otherwise**, continuing the running total journaled on the linked issue without resetting at hand-off or tier escalation. Journal the total after every batch. Review the last allowed batch, and never start another batch past the cap.
 
