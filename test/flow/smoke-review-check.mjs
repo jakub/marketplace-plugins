@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Smoke for lib/review-contract.mjs and scripts/review-check.mjs, run as a child process against
 // real temp git repos. It covers a clean pass, missed paths, an all-`unopened` and a `partial`-only
-// result (both insufficient), binary files set apart, a rename (old and new path both expected), a
-// deletion, a schema-invalid result and a run with no --result (stdin is never read). It also holds
-// the marked block in claude/agents/reader.md byte for byte to REVIEW_INSTRUCTION.
+// result (both insufficient), binary files set apart by their bytes whatever any attributes file
+// says, a rename (old and new path both expected), a deletion, several result files read as one,
+// a schema-invalid result and a run with no --result (stdin is never read). It also holds the
+// marked block in claude/agents/reader.md byte for byte to REVIEW_INSTRUCTION.
 //
 // Run: node test/flow/smoke-review-check.mjs
 import assert from 'node:assert/strict'
@@ -45,14 +46,19 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0
 const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0xff])
 
 let n = 0
-function run(dir, base, head, value, extra = []) {
+const resultFile = (value) => {
   const file = join(TMP, `result-${n++}.json`)
   writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value))
-  const child = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, '--result', file, '--repo', dir, ...extra], { encoding: 'utf8', env, input: 'ignored stdin' })
+  return file
+}
+function runFiles(dir, base, head, files) {
+  const child = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, ...files.flatMap((file) => ['--result', file]), '--repo', dir], { encoding: 'utf8', env, input: 'ignored stdin' })
   let report = null
   try { report = JSON.parse(child.stdout) } catch {}
   return { status: child.status, report, stderr: child.stderr }
 }
+const run = (dir, base, head, value) => runFiles(dir, base, head, [resultFile(value)])
+const runAll = (dir, base, head, ...values) => runFiles(dir, base, head, values.map(resultFile))
 
 const dir = repo('main')
 put(dir, 'a.txt', 'a\n')
@@ -161,6 +167,71 @@ ok('a path listed under read and also under partial or unopened is insufficient'
   git(attrs, 'config', 'core.attributesFile', globalAttributes)
   assert.deepEqual([...run(attrs, before, after, result(['.gitattributes'])).report.unaccounted].sort(), ['lib/guard.mjs', 'lib/new.mjs', 'notes.txt'])
   ok('a .gitattributes in the head, or a core.attributesFile, that marks source binary or -diff does not take it out of the required set, and a real binary stays out')
+}
+{
+  const local = repo('local-attributes')
+  put(local, 'src/guard.mjs', 'export const a = 1\n')
+  put(local, 'src/gone.mjs', 'export const gone = 1\n')
+  put(local, 'old.png', PNG)
+  const before = commit(local, 'base')
+  put(local, 'src/guard.mjs', 'export const a = 2\n')
+  put(local, 'src/new.mjs', 'export const b = 1\n')
+  put(local, 'src/late-nul.txt', `${'a'.repeat(8000)}\0`)
+  put(local, 'src/long.txt', 'line\n'.repeat(40000))
+  put(local, 'shot.png', PNG)
+  put(local, 'early-nul.dat', `${'a'.repeat(7999)}\0`)
+  put(local, 'big.bin', Buffer.alloc(300000))
+  git(local, 'rm', '-q', 'src/gone.mjs', 'old.png')
+  const after = commit(local, 'change')
+  // $GIT_DIR/info/attributes is the one attributes file no option turns off, and a seat that can
+  // write the checkout can write it.
+  writeFileSync(join(local, '.git', 'info', 'attributes'), 'src binary\nsrc/** binary\n')
+  assert.match(git(local, 'diff', '--numstat', before, after), /^-\t-\tsrc\/guard\.mjs$/m, 'the control failed: git itself does not read src/guard.mjs as binary under info/attributes')
+  const SOURCE = ['src/gone.mjs', 'src/guard.mjs', 'src/late-nul.txt', 'src/long.txt', 'src/new.mjs']
+  const skipped = run(local, before, after, result([]))
+  assert.equal(skipped.status, 1, 'source marked binary in .git/info/attributes passed unread')
+  assert.deepEqual([...skipped.report.unaccounted].sort(), SOURCE)
+  assert.deepEqual([...skipped.report.expected].sort(), SOURCE)
+  assert.deepEqual([...skipped.report.binary].sort(), ['big.bin', 'early-nul.dat', 'old.png', 'shot.png'])
+  assert.equal(run(local, before, after, result(SOURCE)).status, 0)
+  ok('binary is read from the bytes, a NUL in the first 8000 of the head blob or of the base blob for a deletion, so .git/info/attributes marking source binary changes nothing')
+}
+{
+  const first = result(['a.txt', 'gone.txt'])
+  const followUp = result(['moved.txt', 'old.txt', 'src/new.txt'])
+  const both = runAll(dir, base, head, first, followUp)
+  assert.equal(both.status, 0, both.stderr)
+  assert.deepEqual(both.report.unaccounted, [])
+  assert.deepEqual(both.report.insufficient, [])
+  assert.equal(run(dir, base, head, first).status, 1)
+  assert.equal(run(dir, base, head, followUp).status, 1)
+  assert.deepEqual([...runAll(dir, base, head, first, result(['moved.txt'])).report.unaccounted].sort(), ['old.txt', 'src/new.txt'])
+  ok('several --result files are read as one: a follow-up that reads the paths the first left out completes it, and neither passes alone')
+
+  const short = result(['a.txt', 'gone.txt', 'moved.txt'], ['old.txt'], ['src/new.txt'])
+  assert.deepEqual([...run(dir, base, head, short).report.insufficient].sort(), ['old.txt', 'src/new.txt'])
+  const completed = runAll(dir, base, head, short, result(['old.txt', 'src/new.txt']))
+  assert.equal(completed.status, 0, 'a follow-up that reads the partial and unopened paths whole did not complete the first result')
+  const half = runAll(dir, base, head, short, result(['old.txt']))
+  assert.equal(half.status, 1)
+  assert.deepEqual(half.report.insufficient, ['src/new.txt'])
+  assert.deepEqual(half.report.unaccounted, [])
+  ok('a path one result leaves partial or unopened is read once another result reads it whole, and stays insufficient until one does')
+
+  const contradicted = result([...TEXT], [], ['a.txt'])
+  const stillShort = runAll(dir, base, head, contradicted, result([], ['a.txt'], []))
+  assert.equal(stillShort.status, 1, 'a path no result reads cleanly passed')
+  assert.deepEqual(stillShort.report.insufficient, ['a.txt'])
+  assert.equal(runAll(dir, base, head, contradicted, contradicted).status, 1, 'the same contradictory result given twice passed')
+  assert.equal(runAll(dir, base, head, contradicted, result(['a.txt'])).status, 0)
+  ok('a result that lists a path under read and under partial or unopened never reads it, however many results repeat that; a clean read in another result does')
+
+  const invalid = runFiles(dir, base, head, [resultFile(result([...TEXT])), resultFile({ findings: [] })])
+  assert.equal(invalid.status, 2, 'a schema-invalid second result did not fail the run')
+  assert.equal(invalid.report, null)
+  const absent = runFiles(dir, base, head, [resultFile(result([...TEXT])), join(TMP, 'absent.json')])
+  assert.equal(absent.status, 2, 'a missing second result did not fail the run')
+  ok('every --result must be readable and match the schema')
 }
 for (const [label, value] of [
   ['no coverage', { findings: [] }],
