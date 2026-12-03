@@ -1,6 +1,6 @@
 # marketplace-plugins
 
-Jakub's personal plugin marketplace for Claude Code and Codex.
+Jakub's personal plugin marketplace for Claude Code, Codex, and Antigravity (agy).
 
 ```bash
 claude plugin marketplace add jakub/marketplace-plugins
@@ -8,6 +8,10 @@ claude plugin install flow@jakub
 
 codex plugin marketplace add jakub/marketplace-plugins
 codex plugin add flow@jakub
+node ~/.codex/plugins/cache/jakub/flow/<version>/scripts/codex-trust.mjs
+
+# Antigravity (agy): install from a committed ref of this checkout
+node plugins/flow/scripts/install-agy.mjs --ref <sha>
 ```
 
 ## Plugins
@@ -24,31 +28,24 @@ codex plugin add flow@jakub
 
 ## flow
 
-**flow** is my attempt at an agentic development framework: a charter, four stage skills, a set of hooks, small executors, and a bridge to the other model family. (i.e. Claude can transparently call Codex models, and vice versa.)
+**flow** is my attempt at an agentic development framework: a charter, four stage skills, a set of hooks, and small executors across Claude Code, Codex, and Antigravity (agy).
 
 It's by no means perfect, but generally produces code I can live with.
 
-The charter defines *how* we work together. A `SessionStart` hook prints it into every session on both hosts. It is one file split by a marker line. Everything above the marker is for the orchestrator only, everything below the marker are the rules a seat (subagent) follows.
+The charter defines *how* we work together. A `SessionStart` hook prints it into every session on all three hosts. It is one file split by a marker line. Everything above the marker is for the orchestrator only, everything below the marker are the rules a seat (subagent or delegated child) follows.
 
 The orchestrator (whichever model the session was launched with) picks the model and effort for every seat from the charter's rankings table, and decides what to spend where instead of running a hard-coded pipeline. The stages describe the shape of the seat they want and leave the choice where the context is. The agent scoring table idea is stolen from @Theo.
 
-### The other model family
+### Cross-family delegation in T3 Code
 
-Claude can delegate to Codex and Codex can delegate to Claude, through one MCP server, `flow_delegate`, with five tools:
+Inside T3 Code, Claude Code, Codex, and Antigravity (Gemini) orchestrators can each spawn children from any other model family through T3's `delegate_task`.
 
-| Tool | What it does |
-|---|---|
-| `delegate_to_codex` on Claude, `delegate_to_claude` on Codex | Starts a job with an explicit model and effort: a task, or an adversarial review of a pinned `base..head` diff that returns typed findings. The general goal is to make calling models outside of your harness relatively painless. |
-| `delegation_result` | Reads a job's status, outcome and last event lines, and can wait for the job to end. |
-| `delegation_cancel` | Stops a job and kills its provider's process group. |
-| `delegation_steer` | Adds an instruction to a running job's turn without stopping it. |
-| `delegation_doctor` | Reports whether the provider is installed and signed in, the usable workspace roots and the state directory, and runs the provider's handshake with no turn to check nothing's broken. |
+- Every delegated child gets the Seat Contract (through `T3CODE_THREAD_ID` at `SessionStart` on Claude and Antigravity, and through a `<flow-child>` marker on line 1 at `UserPromptSubmit` on Codex).
+- Flow's child guard (`hooks/scripts/child-guard.mjs` on Claude and Codex, `hooks/scripts/agy-guard.mjs` on Antigravity) holds delegated children to read-only T3/Context7 MCP tools and blocks spawns, human questions, `git push`, `gh` writes, and model CLIs.
+- Flow's parent guard requires `<flow-child>` on line 1, `role: "general"`, and an explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for Antigravity, never `inherit`) on every `delegate_task` call.
+- Code reviews run in a detached worktree at a pinned commit and write a JSON result file checked by `scripts/review-check.mjs`.
 
-The server speaks the other family's session protocol by hand, `codex app-server` for Codex and the stream-json control channel of `claude -p` for Claude. 
-
-Each job opens a session, checks the model and effort against the provider's catalog, and reads back what the session can reach before the prompt goes out. 
-
-A job loads none of your configured MCP servers, plugins or hooks. Each job is a directory under `~/.local/state/flow/jobs/` by default, and it outlives the session so that a later session in the same workspace can read it if needed.
+Outside T3 Code, Claude Code and Codex keep the charter, the guards, native same-family seats, and every executor; stages that require cross-family review stop before claiming and say to run in T3.
 
 ### The stages
 
@@ -70,14 +67,13 @@ Two supporting skills sit outside the pipeline:
 | Path | What's there |
 |---|---|
 | `plugins/flow/charter/charter.md` | The engineering charter. |
-| `plugins/flow/skills/{prep,issue,babysit,land}/` | One `SKILL.md` per stage, and the invocation on both hosts. |
+| `plugins/flow/skills/{prep,issue,babysit,land}/` | One `SKILL.md` per stage, and the invocation on all hosts. |
 | `plugins/flow/skills/chain/` | `chain`, which runs several issues through the stages: independent ones at once, and each dependent after its parents land. |
-| `plugins/flow/agents/` | `implementer` (writes, cannot spawn), `reader` (reads and runs commands, no edit tools), and `bridge` (makes one delegate call on a fixed cheap model). The orchestrator picks the model for the first two at spawn. |
-| `plugins/flow/delegate/`, `plugins/flow/bin/flow-delegate` | The delegate MCP server, and the dispatcher Codex starts it through. |
-| `plugins/flow/scripts/` | The executors (`issue-claim`, `land-merge`, `lint-actions`, `seat`, `evidence-push`), `chain-ledger`, `markup`, `tree-snapshot`, and the dispatcher installer. |
-| `plugins/flow/hooks/` | Charter injection, plus the no-backlog, git, publication and merge, and protected-file guards, with an adapter per host where the hosts differ. |
+| `plugins/flow/claude/agents/` | Claude-only native seats: `implementer` (writes, cannot spawn) and `reader` (reads and runs commands, no edit tools). The orchestrator picks the model at spawn. |
+| `plugins/flow/scripts/` | The executors (`issue-claim`, `land-merge`, `lint-actions`, `codex-trust`, `install-agy`, `evidence-push`) and helpers (`review-check`, `chain-ledger`, `markup`, `tree-snapshot`). |
+| `plugins/flow/hooks/`, `plugins/flow/hooks.json` | Charter injection, plus the no-backlog, git, publication, merge, protected-file, child, and parent guards across Claude (`hooks/claude.json`), Codex (`hooks/codex.json`), and Antigravity (root `hooks.json`). |
 | `plugins/flow/skills/flow/` | The `flow` skill's `setup`, `drift`, `labels` and `charter` subcommands, the label contract, and the repository templates. |
-| `plugins/flow/skills/delegate/` | The operating manual for the five delegate tools. |
+| `plugins/flow/skills/delegate/` | The T3 `delegate_task` recipe, per-host tool table, Antigravity hook facts, and Codex trust setup. |
 
 flow works best when the global `~/.claude/CLAUDE.md` carries only persona and interaction preferences, and all engineering doctrine arrives through the charter. 
 
