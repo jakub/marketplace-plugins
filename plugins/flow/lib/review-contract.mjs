@@ -2,8 +2,9 @@
 // (FINDINGS_SCHEMA, BASIS) and the shape of the result file a reviewer writes (RESULT_SCHEMA). The
 // marked block in claude/agents/reader.md is held byte for byte to REVIEW_INSTRUCTION by
 // test/flow/smoke-review-check.mjs. The instruction names no SHAs and no answer format, because
-// each brief pins its own refs and names its own result path. scripts/review-check.mjs reads a
-// result against RESULT_SCHEMA and the pinned diff. This file imports nothing from the repository.
+// each brief pins its own refs and names its own result path. A result carries those refs back as
+// `base` and `head`, and scripts/review-check.mjs reads it against RESULT_SCHEMA and the pinned
+// diff and refuses one written for another range. This file imports nothing from the repository.
 
 export const BASIS = ['reproduced', 'code-path', 'grounded-unresolved']
 
@@ -42,8 +43,10 @@ const strings = { type: 'array', items: { type: 'string' } }
 export const RESULT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['findings', 'coverage'],
+  required: ['base', 'head', 'findings', 'coverage'],
   properties: {
+    base: { type: 'string' },
+    head: { type: 'string' },
     findings: FINDINGS_SCHEMA.properties.findings,
     coverage: {
       type: 'object',

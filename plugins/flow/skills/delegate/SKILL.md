@@ -69,6 +69,8 @@ For a code review on a pinned `base..head` range:
 4. In the brief, pass the review worktree path, the pinned `base` and `head`, the intended case, and the result path. Tell the reviewer to write only that file, with one shell redirect (`cat > <result-file> <<'EOF'`). A delegated child never loads `reader.md`, so put the whole shape in the brief:
    ```json
    {
+     "base": "<base-sha>",
+     "head": "<head-sha>",
      "findings": [
        {
          "severity": "critical | high | medium | low",
@@ -83,7 +85,7 @@ For a code review on a pinned `base..head` range:
      "coverage": { "read": [], "partial": [], "unopened": [] }
    }
    ```
-   Every finding carries all seven fields, and no others. `confidence` is an integer from 0 to 100, and `line` is the first affected line in the new code. `coverage` names each file of the diff once, by its bare repository path, as read whole, read in part, or left unopened.
+   `base` and `head` are the two full SHAs from the brief, copied as given. The checker refuses a result that names any other range, so a file left over from an earlier head can't pass for this one. Every finding carries all seven fields, and no others. `confidence` is an integer from 0 to 100, and `line` is the first affected line in the new code. `coverage` names each file of the diff once, by its bare repository path, as read whole, read in part, or left unopened.
 5. After the child finishes, check that the review worktree still sits on the pin, then snapshot it again:
    ```sh
    git -C <review-worktree> rev-parse HEAD    # must print <head-sha>
@@ -95,6 +97,6 @@ For a code review on a pinned `base..head` range:
    ```
 7. Act on the exit code and the three sets it prints:
    - **Exit 0** (`unaccounted` and `insufficient` both empty; `binary` paths are listed apart and outside the required set): the review is complete. Triage `findings` per `babysit`.
-   - **Exit 1** (`unaccounted` or `insufficient` non-empty): keep the findings it found, and never count `partial`, `unopened`, or missing paths as reviewed. Run one scoped follow-up review on those paths at the same `head`, with a result file of its own, then pass both files: `--result <first> --result <follow-up>`. A path one result reads whole completes another that left it partial, unopened, or out. Step up a rung on a second gap.
-   - **Exit 2** (bad usage, missing or invalid JSON): rerun once with the error, then step up a rung.
+   - **Exit 1** (`unaccounted` or `insufficient` non-empty): keep the findings it found, and never count `partial`, `unopened`, or missing paths as reviewed. Run one scoped follow-up review on those paths at the same `base` and `head`, with a result file of its own, then pass both files: `--result <first> --result <follow-up>`. A path one result reads whole completes another that left it partial, unopened, or out. Step up a rung on a second gap.
+   - **Exit 2** (bad usage, missing or invalid JSON, or a result whose `base` and `head` aren't this range's full SHAs): rerun once with the error, then step up a rung.
 8. Remove the detached review worktree with `git worktree remove <review-worktree>` when you're done.

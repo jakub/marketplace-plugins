@@ -2,8 +2,9 @@
 // Smoke for lib/review-contract.mjs and scripts/review-check.mjs, run as a child process against
 // real temp git repos. It covers a clean pass, missed paths, an all-`unopened` and a `partial`-only
 // result (both insufficient), binary files set apart by their bytes whatever any attributes file
-// says, a file that became a gitlink (required as text, whatever its base bytes were), a rename
-// (old and new path both expected), a deletion, several result files read as one, a
+// says, a file that became a gitlink (required as text, whatever its base bytes were), a head
+// behind a replace ref, a submodule set to `ignore = all`, a rename (old and new path both
+// expected), a deletion, several result files read as one, a result written for another range, a
 // schema-invalid result and a run with no --result (stdin is never read). It also holds the marked
 // block in claude/agents/reader.md byte for byte to REVIEW_INSTRUCTION.
 //
@@ -52,14 +53,17 @@ const resultFile = (value) => {
   writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value))
   return file
 }
-function runFiles(dir, base, head, files) {
-  const child = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, ...files.flatMap((file) => ['--result', file]), '--repo', dir], { encoding: 'utf8', env, input: 'ignored stdin' })
+function runFiles(dir, base, head, files, extra = {}) {
+  const child = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, ...files.flatMap((file) => ['--result', file]), '--repo', dir], { encoding: 'utf8', env: { ...env, ...extra }, input: 'ignored stdin' })
   let report = null
   try { report = JSON.parse(child.stdout) } catch {}
   return { status: child.status, report, stderr: child.stderr }
 }
-const run = (dir, base, head, value) => runFiles(dir, base, head, [resultFile(value)])
-const runAll = (dir, base, head, ...values) => runFiles(dir, base, head, values.map(resultFile))
+// A result names the range it was written for. A case that is not about that stamps the range it
+// asks about onto its result; one that is writes its own `base` and `head` and goes to runFiles.
+const pinned = (dir, base, head, value) => (typeof value === 'string' ? value : { base: git(dir, 'rev-parse', base), head: git(dir, 'rev-parse', head), ...value })
+const run = (dir, base, head, value, extra) => runFiles(dir, base, head, [resultFile(pinned(dir, base, head, value))], extra)
+const runAll = (dir, base, head, ...values) => runFiles(dir, base, head, values.map((value) => resultFile(pinned(dir, base, head, value))))
 
 const dir = repo('main')
 put(dir, 'a.txt', 'a\n')
@@ -223,6 +227,107 @@ ok('a path listed under read and also under partial or unopened is insufficient'
   ok('a path that is a gitlink at head is text and required, even where base held a binary blob there; the base blob is read only for a path head no longer has')
 }
 {
+  const swapped = repo('replace-refs')
+  put(swapped, 'src/guard.mjs', 'export const a = 1\n')
+  const before = commit(swapped, 'base')
+  put(swapped, 'src/guard.mjs', 'export const a = 2\n')
+  put(swapped, 'src/new.mjs', 'export const b = 1\n')
+  const after = commit(swapped, 'change')
+  const SOURCE = ['src/guard.mjs', 'src/new.mjs']
+  const numstat = (extra = {}) => execFileSync('git', ['-C', swapped, 'diff', '--numstat', before, after], { encoding: 'utf8', env: { ...env, ...extra } })
+  assert.notEqual(numstat(), '')
+
+  git(swapped, 'replace', after, before)
+  assert.equal(numstat(), '', 'the control failed: git itself still sees a diff once head is replaced by base')
+  const skipped = run(swapped, before, after, result([]))
+  assert.equal(skipped.status, 1, 'a head replaced by its base passed with nothing read')
+  assert.deepEqual([...skipped.report.unaccounted].sort(), SOURCE)
+  assert.deepEqual([...skipped.report.expected].sort(), SOURCE)
+  assert.equal(run(swapped, before, after, result(SOURCE)).status, 0)
+  git(swapped, 'replace', '-d', after)
+
+  const elsewhere = { GIT_REPLACE_REF_BASE: 'refs/elsewhere/' }
+  git(swapped, 'update-ref', `refs/elsewhere/${after}`, before)
+  assert.notEqual(numstat(), '')
+  assert.equal(numstat(elsewhere), '', 'the control failed: git itself ignores a replace ref under GIT_REPLACE_REF_BASE')
+  const based = run(swapped, before, after, result([]), elsewhere)
+  assert.equal(based.status, 1, 'a head replaced under another replace ref base passed with nothing read')
+  assert.deepEqual([...based.report.unaccounted].sort(), SOURCE)
+  git(swapped, 'update-ref', '-d', `refs/elsewhere/${after}`)
+
+  const blobAt = (revision) => git(swapped, 'rev-parse', `${revision}:src/guard.mjs`)
+  git(swapped, 'replace', blobAt(after), blobAt(before))
+  assert.doesNotMatch(numstat(), /guard\.mjs/, 'the control failed: git itself still sees the file once its head blob is replaced')
+  assert.deepEqual([...run(swapped, before, after, result([])).report.unaccounted].sort(), SOURCE)
+  ok('a replace ref changes nothing: with head replaced by base, under refs/replace/ or under GIT_REPLACE_REF_BASE, or with one blob replaced, the real paths are still required')
+}
+{
+  const subs = repo('ignored-submodules')
+  put(subs, 'keep.txt', 'keep\n')
+  const one = commit(subs, 'one')
+  const link = (path, to) => git(subs, 'update-index', '--add', '--cacheinfo', `160000,${to},${path}`)
+  put(subs, '.gitmodules', '[submodule "vendor/quiet"]\n\tpath = vendor/quiet\n\turl = ./quiet.git\n\tignore = all\n[submodule "vendor/local"]\n\tpath = vendor/local\n\turl = ./local.git\n')
+  git(subs, 'add', '.gitmodules')
+  for (const path of ['vendor/quiet', 'vendor/local', 'vendor/loud']) link(path, one)
+  git(subs, 'commit', '-q', '-m', 'register the submodules')
+  const before = git(subs, 'rev-parse', 'HEAD')
+  for (const path of ['vendor/quiet', 'vendor/local', 'vendor/loud']) link(path, before)
+  git(subs, 'commit', '-q', '-m', 'move each submodule to another commit')
+  const after = git(subs, 'rev-parse', 'HEAD')
+  const LINKS = ['vendor/local', 'vendor/loud', 'vendor/quiet']
+  const listed = () => git(subs, 'diff', '--numstat', before, after).split('\n').map((row) => row.split('\t')[2]).filter(Boolean).sort()
+
+  assert.deepEqual(listed(), ['vendor/local', 'vendor/loud'], 'the control failed: git itself lists the gitlink of a submodule whose .gitmodules entry says ignore = all')
+  const inModules = run(subs, before, after, result([]))
+  assert.equal(inModules.status, 1, 'a submodule set to ignore = all in .gitmodules passed unread')
+  assert.deepEqual([...inModules.report.unaccounted].sort(), LINKS)
+
+  git(subs, 'config', 'submodule.vendor/local.ignore', 'all')
+  assert.deepEqual(listed(), ['vendor/loud'], 'the control failed: git itself lists the gitlink of a submodule whose local config says ignore = all')
+  assert.deepEqual([...run(subs, before, after, result([])).report.unaccounted].sort(), LINKS)
+
+  git(subs, 'config', 'diff.ignoreSubmodules', 'all')
+  assert.deepEqual(listed(), [], 'the control failed: git itself lists a gitlink under diff.ignoreSubmodules = all')
+  const everywhere = run(subs, before, after, result([]))
+  assert.equal(everywhere.status, 1, 'a diff that is all submodules passed unread under diff.ignoreSubmodules = all')
+  assert.deepEqual([...everywhere.report.unaccounted].sort(), LINKS)
+  assert.deepEqual([...everywhere.report.expected].sort(), LINKS)
+  assert.equal(run(subs, before, after, result(LINKS)).status, 0)
+  ok('a submodule whose recorded commit moved is required whatever says to ignore it: ignore = all in .gitmodules, in the local config, or diff.ignoreSubmodules')
+}
+{
+  const ranges = repo('ranges')
+  put(ranges, 'a.txt', 'one\n')
+  const first = commit(ranges, 'first')
+  put(ranges, 'a.txt', 'two\n')
+  const second = commit(ranges, 'second')
+  put(ranges, 'a.txt', 'three\n')
+  const third = commit(ranges, 'third')
+  const forRange = (from, to) => ({ base: from, head: to, ...result(['a.txt']) })
+  const written = resultFile(forRange(first, second))
+  assert.equal(runFiles(ranges, first, second, [written]).status, 0)
+  assert.equal(runFiles(ranges, first.slice(0, 12), second.slice(0, 12), [written]).status, 0, 'a range named by short SHAs refused the result written for it')
+  for (const [what, from, to] of [['another head', first, third], ['another base', second, third], ['the range reversed', second, first], ['another head named by its branch', first, 'main']]) {
+    const reused = runFiles(ranges, from, to, [written])
+    assert.equal(reused.status, 2, `a result written for first..second passed for ${what}`)
+    assert.equal(reused.report, null, what)
+    assert.ok(reused.stderr.includes(`${first}..${second}`) && reused.stderr.includes(written), `${what}: the refusal does not name the file and the range it was written for: ${reused.stderr}`)
+  }
+  const mixed = runFiles(ranges, first, third, [resultFile(forRange(first, third)), written])
+  assert.equal(mixed.status, 2, 'a second result written for another range did not fail the run')
+  assert.equal(runFiles(ranges, first, third, [resultFile(forRange(first, third)), resultFile(forRange(first, third))]).status, 0)
+  for (const [what, value, from = first, to = second] of [
+    ['no base', { head: second, ...result(['a.txt']) }], ['no head', { base: first, ...result(['a.txt']) }], ['a head that is no string', { ...forRange(first, second), head: 7 }],
+    ['a short head', forRange(first, second.slice(0, 12))], ['a short base', forRange(first.slice(0, 12), second)], ['an upper-case head', forRange(first, second.toUpperCase())],
+    ['a head named by its branch', forRange(second, 'main'), second, third],
+  ]) {
+    const refused = runFiles(ranges, from, to, [resultFile(value)])
+    assert.equal(refused.status, 2, `a result with ${what} passed`)
+    assert.equal(refused.report, null, what)
+  }
+  ok('a result names the range it was written for by full SHA: the same file passes for that range and is refused for another head, another base or the reverse, and a result with no base or head, or a short or symbolic one, is refused')
+}
+{
   const first = result(['a.txt', 'gone.txt'])
   const followUp = result(['moved.txt', 'old.txt', 'src/new.txt'])
   const both = runAll(dir, base, head, first, followUp)
@@ -252,10 +357,12 @@ ok('a path listed under read and also under partial or unopened is insufficient'
   assert.equal(runAll(dir, base, head, contradicted, result(['a.txt'])).status, 0)
   ok('a result that lists a path under read and under partial or unopened never reads it, however many results repeat that; a clean read in another result does')
 
-  const invalid = runFiles(dir, base, head, [resultFile(result([...TEXT])), resultFile({ findings: [] })])
+  const whole = resultFile(pinned(dir, base, head, result([...TEXT])))
+  assert.equal(runFiles(dir, base, head, [whole]).status, 0)
+  const invalid = runFiles(dir, base, head, [whole, resultFile({ findings: [] })])
   assert.equal(invalid.status, 2, 'a schema-invalid second result did not fail the run')
   assert.equal(invalid.report, null)
-  const absent = runFiles(dir, base, head, [resultFile(result([...TEXT])), join(TMP, 'absent.json')])
+  const absent = runFiles(dir, base, head, [whole, join(TMP, 'absent.json')])
   assert.equal(absent.status, 2, 'a missing second result did not fail the run')
   ok('every --result must be readable and match the schema')
 }
@@ -270,14 +377,15 @@ for (const [label, value] of [
   assert.equal(r.status, 2, label)
   assert.equal(r.report, null, label)
 }
-assert.deepEqual(validateResult(result(['a'])), [])
+assert.deepEqual(validateResult({ base, head, ...result(['a']) }), [])
+assert.deepEqual(validateResult(result(['a'])), ['$: missing base', '$: missing head'])
 assert.ok(FINDINGS_SCHEMA.properties.findings)
 ok('a schema-invalid or unparseable result exits 2 with no report')
 {
-  const noResult = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, '--repo', dir], { encoding: 'utf8', env, input: JSON.stringify(result([...TEXT])) })
+  const noResult = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, '--repo', dir], { encoding: 'utf8', env, input: JSON.stringify(pinned(dir, base, head, result([...TEXT]))) })
   assert.notEqual(noResult.status, 0)
   assert.equal(noResult.stdout, '')
-  const missing = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, '--result', join(TMP, 'absent.json'), '--repo', dir], { encoding: 'utf8', env, input: JSON.stringify(result([...TEXT])) })
+  const missing = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, '--result', join(TMP, 'absent.json'), '--repo', dir], { encoding: 'utf8', env, input: JSON.stringify(pinned(dir, base, head, result([...TEXT]))) })
   assert.equal(missing.status, 2)
   ok('a missing --result, or a result file that is not there, fails even with a valid result on stdin')
 }

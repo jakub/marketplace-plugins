@@ -5,7 +5,9 @@
 //
 // The orchestrator's brief names an absolute result path, the reviewer writes its JSON there, and
 // this script reads that file. It never reads stdin: a result retyped through a prompt is not the
-// reviewer's own record. Each result must match RESULT_SCHEMA in lib/review-contract.mjs.
+// reviewer's own record. Each result must match RESULT_SCHEMA in lib/review-contract.mjs, and its
+// `base` and `head` must be the full SHAs this run resolves --base and --head to: coverage
+// written for another range describes another diff, even where the two change the same paths.
 //
 // The expected set is the paths of `git diff --numstat -z --no-renames <base> <head>` at the two
 // revisions resolved to SHAs, so a rename expects both its old and new path and a deletion is a
@@ -17,6 +19,14 @@
 // `binary`, outside the required set. A path where head holds something other than a blob, a
 // submodule's gitlink for one, is text and required, whatever base held there. So is a path with
 // no blob at either revision.
+//
+// Two switches in the checkout change what git reads without touching either commit, so a seat
+// that can write there can flip them, and both are overridden. Every git call runs with
+// GIT_NO_REPLACE_OBJECTS set, because `git replace <head> <base>` makes head read as base and the
+// diff empty, under refs/replace/ or wherever GIT_REPLACE_REF_BASE points. The diff runs with
+// --ignore-submodules=none, because a submodule set to `ignore = all`, in .gitmodules, in the
+// local config or through diff.ignoreSubmodules, drops its gitlink from the paths.
+//
 // Each result puts an expected text path in one of three places:
 //   read          listed under coverage.read alone      accounted for
 //   insufficient  listed under partial or unopened      never counts as reviewed, whatever read says
@@ -32,7 +42,8 @@
 //
 // stdout is one JSON report: {ok, base, head, expected, unaccounted, insufficient, binary}.
 // Exit 0 only when unaccounted and insufficient are both empty; 1 when either holds a path;
-// 2 for bad usage, an unreadable or schema-invalid result, or a diff git cannot produce.
+// 2 for bad usage, an unreadable or schema-invalid result, a result written for another range, or
+// a diff git cannot produce.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
@@ -41,6 +52,7 @@ import { validateResult } from '../lib/review-contract.mjs'
 
 const USAGE = 'usage: review-check.mjs --base <rev> --head <rev> --result <file> [--result <file>]... [--repo <dir>]'
 const SNIFF_BYTES = 8000
+const GIT_ENV = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' }
 
 function die(message, code = 2) {
   process.stderr.write(`review-check: ${message}\n`)
@@ -61,7 +73,7 @@ function parseArgs(argv) {
 }
 
 function git(cwd, args) {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
+  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: GIT_ENV, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
 export const diffPaths = (numstat) => numstat.split('\0').filter(Boolean).map((row) => row.split('\t').slice(2).join('\t'))
@@ -69,7 +81,7 @@ export const diffPaths = (numstat) => numstat.split('\0').filter(Boolean).map((r
 // The first SNIFF_BYTES of a blob, or null when the revision holds no blob at that path. git is
 // stopped once it has written that much, which Node reports as ENOBUFS with the bytes it took.
 function blobStart(root, revision, path) {
-  const run = spawnSync('git', ['-C', root, 'cat-file', 'blob', `${revision}:${path}`], { maxBuffer: SNIFF_BYTES, stdio: ['ignore', 'pipe', 'ignore'] })
+  const run = spawnSync('git', ['-C', root, 'cat-file', 'blob', `${revision}:${path}`], { env: GIT_ENV, maxBuffer: SNIFF_BYTES, stdio: ['ignore', 'pipe', 'ignore'] })
   if (run.error && run.error.code !== 'ENOBUFS') throw run.error
   return run.error || run.status === 0 ? run.stdout.subarray(0, SNIFF_BYTES) : null
 }
@@ -139,7 +151,7 @@ function main() {
     root = git(repo, ['rev-parse', '--show-toplevel']).trim()
     base = git(root, ['rev-parse', '--verify', `${args.base}^{commit}`]).trim()
     head = git(root, ['rev-parse', '--verify', `${args.head}^{commit}`]).trim()
-    const paths = diffPaths(git(root, ['diff', '--no-ext-diff', '--numstat', '-z', '--no-renames', base, head]))
+    const paths = diffPaths(git(root, ['diff', '--no-ext-diff', '--ignore-submodules=none', '--numstat', '-z', '--no-renames', base, head]))
     const atHead = entryTypes(root, head)
     binary = paths.filter((path) => isBinary(root, base, head, path, atHead))
     const sniffed = new Set(binary)
@@ -152,6 +164,9 @@ function main() {
     try { result = JSON.parse(readFileSync(file, 'utf8')) } catch (error) { die(`cannot read the result file ${file}: ${error.message}`) }
     const problems = validateResult(result)
     if (problems.length) die(`the result file ${file} breaks the schema:\n${problems.slice(0, 10).join('\n')}`)
+    if (result.base !== base || result.head !== head) {
+      die(`the result file ${file} was written for ${result.base.slice(0, 80)}..${result.head.slice(0, 80)}, and this run checks ${base}..${head}. A result counts only for the range its base and head name by full SHA.`)
+    }
     return result
   })
   const { unaccounted, insufficient } = classify(results, root, text)
