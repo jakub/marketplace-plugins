@@ -48,7 +48,7 @@ const repo = (name, { marker = false, commit = true, dropMarker = false, untrack
 }
 const managed = repo('managed', { marker: true, origin: 'https://github.com/jakub/x.git' })
 const plain = repo('plain', { origin: 'git@github.com:someone/x.git' })
-const rootless = repo('rootless')                                  // no origin: it can vouch for no merge target
+const rootless = repo('rootless')
 const dropped = repo('dropped', { marker: true, dropMarker: true }) // committed, then deleted: still managed
 const untracked = repo('untracked', { untracked: true })           // never committed: not managed
 const unborn = repo('unborn', { commit: false })                   // the probe cannot read HEAD: fails closed
@@ -85,6 +85,7 @@ answers('publish', 'cargo publish --dry-run && cargo publish', 'a dry run exempt
 answers('publish', 'cargo publish && echo --dry-run', 'a later dry-run token does not exempt a publish')
 answers('publish', 'cargo publish --dry-run \\\\\ncargo publish', 'an escaped backslash is not a continuation')
 answers('publish', 'npm publish --dry-run=false', 'a dry-run flag set false publishes')
+answers('publish', '(cd $WT && cargo publish --dry-run) && cargo publish', 'a dry run that closes a subshell exempts only its own segment')
 check('the Claude ask names the registry and why', run('publish-guard.mjs', 'cargo publish').permissionDecisionReason.includes('crates.io has no unpublish'))
 const codexPublish = run('publish-guard-codex.mjs', 'cargo publish', { cwd: plain })?.permissionDecisionReason ?? ''
 check('the Codex deny says it cannot ask', codexPublish.includes('cannot request confirmation'), codexPublish)
@@ -105,6 +106,9 @@ answers('pass', "cat <<'G' > release.sh\ncargo publish\nG", 'a heredoc written t
 answers('pass', "bash -lc 'cargo publish --dry-run'", 'a dry run inside a shell string')
 answers('pass', 'env NOTE="cargo publish" ls', 'publishing named in a quoted env assignment')
 answers('pass', 'bash -o errexit release.sh "cargo publish"', 'a quoted argument to a script a shell runs with options')
+answers('pass', '(cd $WT && cargo publish --dry-run)', 'a dry run that closes a subshell, as the charter writes one')
+answers('pass', '(cd $WT && npm publish --dry-run) 2>&1', 'a dry run that closes a subshell ahead of a redirect')
+answers('pass', 'env -Scargo publish --dry-run', 'a dry run as the inline value of env -S')
 
 console.log('\ntext a shell runs is a command, on both hosts')
 for (const [name, command] of [
@@ -118,6 +122,9 @@ for (const [name, command] of [
   ['a publish in a bash -c string after +o and -O', 'bash +o posix -O extglob -c "cargo publish"'],
   ['a publish handed to env -S', 'env -S "npm publish --access public"'],
   ['a publish handed to env --split-string=', 'env -i --split-string="cargo publish"'],
+  ['a publish as the inline value of env -S', 'env -Scargo publish'],
+  ['a publish as the inline value of env -iS', 'env -iSnpm publish --access public'],
+  ['a publish as the inline value of env --split-string=', 'env -u X --split-string=cargo publish'],
 ]) answers('publish', command, name)
 
 console.log('\nan uninspectable call: Codex fails closed, Claude fails open')
@@ -162,9 +169,20 @@ for (const [name, command] of [
   ['eval in a subshell', '(eval "gh pr merge 12")'],
   ['a merge in a command substitution', 'out=$(gh pr merge 12 --squash)'],
   ['a merge behind a += assignment', 'FOO+=x gh pr merge 12'],
+  ['-R<repo> between pr and merge', 'gh pr -Rjakub/x merge 12'],
+  ['-R<repo> before pr', 'gh -Rjakub/x pr merge 12 --squash'],
+  ['-R<repo> after merge', 'gh pr merge 12 -Rjakub/x'],
+  ['a quoted -R<repo> between pr and merge', 'gh pr -R"jakub/x" merge 12'],
+  ['-R<repo> twice between pr and merge', 'gh pr -Rjakub/x -Rjakub/x merge'],
+  ['a merge as the inline value of env -S', 'env -Sgh pr merge 12'],
+  ['a merge as the inline value of env --split-string=', 'env --split-string=gh pr merge 12 --squash'],
+  ['a merge that closes a subshell after a cd', '(cd $WT && gh pr merge 12 -R jakub/x)'],
 ]) answers('deny', command, name)
 deniesWith('gh pr -R jakub/x merge 12', EXECUTOR, 'a merge that names this checkout\'s own origin gets the managed denial')
 deniesWith('(gh pr merge 12)', EXECUTOR, 'and so does a merge in a subshell')
+deniesWith('gh pr -Rjakub/x merge 12', EXECUTOR, 'and one that names its origin in an attached -R value')
+deniesWith('(cd $WT && gh pr merge 12 -R jakub/x)', EXECUTOR, 'and one whose -R value closes a subshell')
+deniesWith('gh pr merge 12 --squash --body "see https://github.com/someone/else/pull/3"', EXECUTOR, 'and one whose --body holds another repository\'s pull request URL')
 answers('deny', `cargo publish && ${MERGE}`, 'a publish beside a merge is denied, never asked')
 answers('deny', MERGE, 'a subdirectory is still the repo', { cwd: join(managed, 'src') })
 answers('deny', MERGE, 'a committed marker deleted from the worktree still counts', { cwd: dropped })
@@ -215,6 +233,9 @@ for (const [name, command] of [
   ['a read with -R between pr and its verb', 'gh pr -R jakub/x view 12'],
   ['a list that searches for the word merge', 'gh pr --repo jakub/x list --search merge'],
   ['a read in a subshell', '(gh pr view 12 --json mergeable)'],
+  ['a read with -R<repo> between pr and its verb', 'gh pr -Rjakub/x view 12'],
+  ['a read of a branch named merge with -R<repo>', 'gh pr -Rjakub/x view merge'],
+  ['the executor as the inline value of env -S', `env -Snode ${EXECUTOR} 12 ${SHA}`],
 ]) answers('pass', command, name)
 
 console.log('\nin a repo without a committed marker, flow gates no merges')
@@ -238,11 +259,23 @@ for (const [name, command] of [
   ['-R in a shell string', 'bash -c "gh pr merge 12 -R jakub/x"'],
   ['-R in a subshell', '(cd /tmp && gh pr merge 12 -R jakub/x)'],
   ['one target of two', 'gh pr merge 12 -R someone/x && gh pr merge 13 -R jakub/x'],
+  ['-R<repo> after merge', 'gh pr merge 12 -Rjakub/x'],
+  ['-R<repo> between pr and merge', 'gh pr -Rjakub/x merge 12 --squash'],
+  ['-R<repo> before pr', 'gh -Rjakub/x pr merge 12'],
+  ['a quoted -R<repo>', 'gh pr merge 12 -R"jakub/x"'],
+  ['-R<repo> in a subshell after a cd', '(cd $WT && gh pr merge 12 -Rjakub/x)'],
+  ['a pull request URL after a flag', 'gh pr merge --squash https://github.com/jakub/x/pull/12'],
+  ['a pull request URL after options that take a value', `gh pr merge --match-head-commit ${SHA} -b "body" -t subject https://github.com/jakub/x/pull/12`],
+  ['a pull request URL that closes a subshell', '(cd $WT && gh pr merge https://github.com/jakub/x/pull/12)'],
+  ['a pull request URL as the inline value chain of env -S', 'env -Sgh pr merge https://github.com/jakub/x/pull/12'],
 ]) {
   answers('deny', command, `${name}, from a plain checkout of another repository`, { cwd: plain })
   deniesWith(command, ELSEWHERE, `${name}: the denial says to merge from the target's checkout`, { cwd: plain })
 }
 deniesWith('gh pr merge 12 -R jakub/x', 'this merge names the repository "jakub/x", and this session\'s directory is a checkout of someone/x.', 'the denial names the target and this checkout\'s origin', { cwd: plain })
+for (const command of ['gh pr merge 12 -Rjakub/x', 'gh -Rjakub/x pr merge 12', '(cd $WT && gh pr merge 12 -R jakub/x)', '(cd $WT && gh pr merge 12 -R "jakub/x")', '( (gh pr merge 12 --repo=jakub/x) )']) {
+  deniesWith(command, 'this merge names the repository "jakub/x", and this session\'s directory is a checkout of someone/x.', `the denial names the target as written, with no parenthesis: ${command}`, { cwd: plain })
+}
 deniesWith('gh pr merge 12 -R someone/else', ELSEWHERE, 'a managed checkout does not vouch for another repository either', { cwd: managed })
 for (const [host, script] of HOSTS) {
   const reason = run(script, 'gh pr merge 12 -R someone/else', { cwd: managed })?.permissionDecisionReason ?? ''
@@ -258,6 +291,18 @@ for (const [name, command] of [
   ['its own origin as a pull request URL', 'gh pr merge https://github.com/someone/x/pull/12 --squash'],
   ['no repository', 'gh pr merge 12 --squash'],
   ['another repository on a read', 'gh pr view 12 -R jakub/x'],
+  ['its own origin attached to -R', 'gh pr merge 12 -Rsomeone/x'],
+  ['its own origin attached to -R between pr and merge', 'gh pr -RSomeone/X merge 12'],
+  ['its own origin in a -R value that closes a subshell', '(cd $WT && gh pr merge 12 -R someone/x)'],
+  ['its own origin in a quoted -R value that closes two subshells', '( (gh pr merge 12 -R "someone/x") )'],
+  ['its own origin as a pull request URL that closes a subshell', '(cd $WT && gh pr merge https://github.com/someone/x/pull/12)'],
+  ['another repository\'s pull request URL in --body', 'gh pr merge 12 --squash --body "see https://github.com/jakub/x/pull/3"'],
+  ['another repository\'s pull request URL in -b and -t', 'gh pr merge 12 -t "Merge https://github.com/jakub/x/pull/3" -b "closes https://github.com/jakub/x/pull/4"'],
+  ['another repository\'s pull request URL in --subject, unquoted', 'gh pr merge --subject https://github.com/jakub/x/pull/3 12'],
+  ['another repository\'s pull request URL in --body=', 'gh pr merge 12 --body="https://github.com/jakub/x/pull/3"'],
+  ['another repository\'s pull request URL in --body-file, -F and --author-email', 'gh pr merge 12 --body-file https://github.com/jakub/x/pull/3 -F https://github.com/jakub/x/pull/4 --author-email https://github.com/jakub/x/pull/5'],
+  ['another repository\'s pull request URL behind --match-head-commit', `gh pr merge --match-head-commit https://github.com/jakub/x/pull/3 12`],
+  ['its own pull request URL and another\'s in the body', 'gh pr merge https://github.com/someone/x/pull/12 --body "reverts https://github.com/jakub/x/pull/3"'],
 ]) answers('pass', command, `a plain checkout merging with ${name}`, { cwd: plain })
 answers('pass', MERGE, 'a plain checkout with no origin and a merge that names no repository', { cwd: rootless })
 answers('deny', 'gh pr merge 12 -R JAKUB/x', 'a managed checkout named in another case is still managed')

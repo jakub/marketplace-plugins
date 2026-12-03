@@ -805,6 +805,16 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
     ]), ['bash -o errexit -c "git status"', 'env -S "git status"', 'env FOO="git push" ls', 'bash -o errexit script.sh "git push"', 'bash -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o x'])
     ok('a shell\'s valued options (-o, +o, -O, and a cluster ending in o) do not hide its -c string, and env -S\'s string is read as a command')
 
+    reads([
+      ...each(MODEL, [
+        'env --split-string=codex exec x', 'env -Scodex exec x', 'env -iSclaude -p x', 'env -vScodex', 'env -u X -Scodex exec x', '(env -Scodex exec x)', '/usr/bin/env -Scodex\\ exec',
+        'env -i --split-string=agy chat', 'cd /r && env -Scodex exec x', 'env -Senv codex', 'env -Senv -Scodex exec x', 'env -Stimeout 5 codex exec x', 'X=1 env -Scodex exec',
+      ]),
+      ...each(PUSH, ['env -Sgit push', 'env --split-string=git push origin HEAD', 'env -Sgit -C /r push', 'env -uSSH_AUTH_SOCK git push', 'env -uS git push', 'env -C /r -iSgit push']),
+      ['env -Sgh pr create --fill', GH], ['env --split-string=gh pr merge 12', GH], ['env -Snode scripts/land-merge.mjs 1 x', EXECUTOR_RUN],
+    ], ['env -Sgit status', 'env --split-string=ls -la', 'env -uSSH_AUTH_SOCK git status', 'env -Secho codex', 'env -Sgh pr view 3', 'env -Snode scripts/lint-actions.mjs survey /r', 'printenv -Scodex', 'env -S'])
+    ok('the string env splits is read as a command when it is the inline value of -S, a cluster ending in S or --split-string=, and -u\'s own inline value is not one')
+
     reads(each(GH, [
       'gh auth status --show-token', 'gh auth status -t', 'gh auth status -ht github.com', 'gh auth --show-token=true status', 'gh --show-token=true auth status', 'gh -t auth status',
       'gh -R o/r pr merge 3', 'gh issue comment 4 --body x', 'gh release create v1', 'gh repo delete o/r --yes', 'gh pr checkout 3', 'gh secret set TOKEN', 'gh variable set X',

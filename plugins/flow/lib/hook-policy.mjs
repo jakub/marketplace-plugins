@@ -82,6 +82,13 @@ const PLACEHOLDER = /\0(\d+)\0/g
 // `-C dir`). A value never starts with `-`, so a run of options reads one way only and a long run
 // of them cannot make the match backtrack. START is where a command word stands: at the head of
 // the segment, after a space, or right after a subshell's `(`, as in `(bash -c "gh pr merge 12")`.
+//
+// env also takes the string it splits unquoted and attached, as `env -Sgit push` or
+// `env --split-string=git push`: the value is the command's first word and the rest of the line
+// follows it. ENV_INLINE finds that value, and segments() sets it apart from its option, so every
+// rule reads `env -S git push`, and does so again for a value that is itself such an env. Only
+// -i, -0 and -v cluster ahead of the S, because the text attached to -u or -C is that option's own
+// value: `env -uSSH_AUTH_SOCK git push` unsets a name.
 const START = String.raw`(?:^|[\s(])`
 const SHELL_OPTION = String.raw`\s+(?:[-+][A-Za-z]*[oO]\s+[A-Za-z][\w-]*|[-+]-?[A-Za-z][\w-]*)`
 const ENV_OPTION = String.raw`\s+(?:(?:-[uC]|--unset|--chdir)\s+[^-\s]\S*|-\S*)`
@@ -90,6 +97,7 @@ const RUNS_TEXT = new RegExp([
   String.raw`${START}eval(?:\s|$)`,
   String.raw`${START}(?:\S*\/)?env(?:${ENV_OPTION})*?\s+(?:-[A-Za-z]*S|--split-string=?)\s*\0`,
 ].join('|'))
+const ENV_INLINE = new RegExp(String.raw`(${START}(?:\S*\/)?env(?:${ENV_OPTION})*?\s+(?:-[i0v]*S|--split-string=))(?=[^\s\0])`)
 const NESTING = 4
 
 // Every literal becomes a numbered placeholder, so the bare and the open reading of a command
@@ -112,7 +120,9 @@ function mask(command) {
 // is followed by their segments, read the same way.
 export function segments(command, depth = 0) {
   const { text, literals } = mask(command)
-  return text.split(SEPARATOR).flatMap((segment) => {
+  return text.split(SEPARATOR).flatMap((part) => {
+    let segment = part
+    for (let pass = 0; pass < NESTING && ENV_INLINE.test(segment); pass++) segment = segment.replace(ENV_INLINE, '$1 ')
     const own = {
       bare: segment.replace(PLACEHOLDER, ' '),
       open: segment.replace(PLACEHOLDER, (_m, i) => ` ${literals[i]} `),
@@ -140,7 +150,7 @@ const REGISTRIES = [
   [/\bgem\s+push\b/, 'RubyGems', 'a yanked gem keeps its version number forever'],
   [/\b(?:twine\s+upload|poetry\s+publish|uv\s+publish)\b/, 'PyPI', 'PyPI will not let you reuse a version number, even after deletion'],
 ]
-const DRY_RUN = /(?:^|\s)--dry-run(?=\s|$)/
+const DRY_RUN = /(?:^|\s)--dry-run(?=[\s)]|$)/
 
 /** Why this command needs a human before it runs, or null when it publishes nothing. */
 export function publishReason(command) {
@@ -168,8 +178,9 @@ export function publishReason(command) {
 // number, a SHA and any `--accept-flake <check>:<test>` values, so it has none: a check name with
 // a space in it is quoted, and the bare reading blanks quoted text. The REST path and the GraphQL
 // mutation are nearly always quoted, so those two read the segment's open text once its bare text
-// is a `gh api` call. gh takes -R or --repo with its value anywhere, so `gh pr -R o/r merge` is a
-// merge too; a quoted value is blank in the bare text, so the value is optional there.
+// is a `gh api` call. gh takes -R or --repo anywhere, with its value apart, after `=` or attached
+// (`-Ro/r`), so `gh pr -R o/r merge` and `gh pr -Ro/r merge` are merges too; a quoted value is
+// blank in the bare text, so the value is optional there.
 //
 // T3 gives an agent its own merge, the pull_request_merge tool, which no shell rule sees. The
 // adapter that reads tool names asks mergeToolDenialFor about that call, and the answer is the
@@ -181,16 +192,30 @@ export function publishReason(command) {
 // origin of the session's directory, owner and repository compared without case, and a host too
 // when the name carries one. A directory with no origin that reads as a repository cannot vouch
 // for any name. The names read are T3's `repository` argument, the value of -R or --repo on a
-// `gh pr merge`, and a pull request URL given to it. Not read: GH_REPO, which the environment can
-// set where no command shows it, and the path of a `gh api` call, where a GET is a read.
+// `gh pr merge`, and a pull request URL that is its selector: the first word after `merge` that
+// is no option and no value of an option in MERGE_VALUED. A URL in a --body or a --subject is
+// prose, and names nothing. A `)` that closes a subshell ends a name, as in the charter's
+// `(cd $WT && gh pr merge 12 -R o/r)`. Not read: GH_REPO, which the environment can set where no
+// command shows it, and the path of a `gh api` call, where a GET is a read.
 const GH = String.raw`${START}(?:\S*/)?gh\s+(?:\S+\s+)*?`
-const REPO_FLAG = String.raw`(?:-R|--repo)(?:=\S*)?\s+(?:[^-\s]\S*\s+)?`
+const REPO_FLAG = String.raw`(?:-R\S+|--repo=\S*|(?:-R|--repo)(?:\s+[^-\s]\S*)?)\s+`
 const PR_MERGE = new RegExp(`${GH}pr\\s+(?:${REPO_FLAG})*merge(?=[\\s)]|$)`)
 const GH_API = new RegExp(`${GH}api(?:\\s|$)`)
 const REST_MERGE = /\/merges?\b/
 const GRAPHQL_MERGE = /\bmergePullRequest\b/
-const REPO_VALUE = /(?:^|\s)(?:-R|--repo)(?:=|\s+)(\S+)/g
-const PR_URL = /\bhttps?:\/\/([^/\s]+\/[^/\s]+\/[^/\s]+)\/pull\/\d+/g
+const REPO_VALUE = /(?:^|\s)(?:-R=?|--repo=|(?:-R|--repo)\s+)([^\s)]+)/g
+const MERGE_VALUED = new Set(['-R', '--repo', '-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit'])
+const PR_URL = /^https?:\/\/([^/\s]+\/[^/\s]+\/[^/\s]+)\/pull\/\d+/
+
+function selectorRepository(held, unquote) {
+  const merge = PR_MERGE.exec(held)
+  const words = merge === null ? [] : held.slice(merge.index + merge[0].length).split(/\s+/).filter(Boolean).map(unquote)
+  for (let at = 0; at < words.length; at++) {
+    if (MERGE_VALUED.has(words[at])) at++
+    else if (!words[at].startsWith('-')) return PR_URL.exec(words[at])?.[1]
+  }
+  return undefined
+}
 
 function mergeShapes(command) {
   const found = new Set()
@@ -199,7 +224,8 @@ function mergeShapes(command) {
     if (PR_MERGE.test(bare)) {
       found.add('it runs `gh pr merge`')
       for (const [, value] of held.matchAll(REPO_VALUE)) targets.push(unquote(value))
-      for (const [, repository] of open.matchAll(PR_URL)) targets.push(repository)
+      const selected = selectorRepository(held, unquote)
+      if (selected !== undefined) targets.push(selected)
     }
     if (!GH_API.test(bare)) continue
     if (REST_MERGE.test(open)) found.add('it calls a GitHub merge endpoint through `gh api`')

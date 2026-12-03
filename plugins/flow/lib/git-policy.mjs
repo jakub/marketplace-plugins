@@ -66,13 +66,13 @@ const GIT_COMMIT = /\bgit\b(?:\s+\S+)*?\s+commit\b/
 // neither is a force this guard stops.
 const DESTRUCTIVE = [
   [
-    /\bgit\b[^;&|]*\bpush\b[^;&|]*(?:--force(?![-\w])|\s-f(?=\s|$))/,
+    /\bgit\b[^;&|]*\bpush\b[^;&|]*(?:--force(?![-\w])|\s-f(?=[\s)]|$))/,
     'flow charter: no bare force-push. --force overwrites whatever the remote holds, ' +
       'including commits you pushed from another worktree. Use --force-with-lease: it ' +
       'refuses when the remote moved under you, which is the only thing bare --force gets wrong.',
   ],
   [
-    /\bgit\b[^;&|]*\b(?:checkout|restore)\s+\.(?:\s|$)/,
+    /\bgit\b[^;&|]*\b(?:checkout|restore)\s+\.(?:[\s)]|$)/,
     'flow charter: `git checkout .` and `git restore .` discard every uncommitted change in ' +
       'the tree, with no reflog entry to recover from. Name the paths you mean, or `git stash` ' +
       'first if you want them back.',
@@ -85,17 +85,19 @@ const CLEAN_FORCE = /\bgit\b[^;&|]*\bclean\b[^;&|]*\s-{1,2}[a-zA-Z]*f/
 const CLEAN_DRYRUN = /\bgit\b[^;&|]*\bclean\b[^;&|]*(?:\s-[a-zA-Z]*n\b|--dry-run)/
 
 export function gitProblem(cmd) {
-  if (!/\bgit\b/.test(cmd)) return null
+  if (!/git/.test(cmd)) return null
 
   if (/\bFLOW_SANCTION=git\b/.test(cmd)) return null
 
-  if (/--no-verify\b/.test(stripLiterals(cmd))) {
+  const bare = stripLiterals(cmd)
+
+  if (!/\bgit\b/.test(cmd) && !/\bgit\b/.test(bare)) return null
+
+  if (/--no-verify\b/.test(bare)) {
     return 'flow charter: no --no-verify. The hooks it skips keep bad commits out of history. ' +
       'Fix what the hook is failing on, or say plainly that the hook itself is broken. ' +
       'Do not route around it.'
   }
-
-  const bare = stripLiterals(cmd)
 
   for (const [re, why] of DESTRUCTIVE) if (re.test(bare)) return why
 
@@ -104,7 +106,7 @@ export function gitProblem(cmd) {
       'them. Run `git clean -n` first to see what would go, then delete only what you mean.'
   }
 
-  if (GIT_COMMIT.test(cmd) && TRAILERS.some((t) => t.test(cmd))) {
+  if ((GIT_COMMIT.test(cmd) || GIT_COMMIT.test(bare)) && TRAILERS.some((t) => t.test(cmd))) {
     return 'flow charter: no commit trailers of any kind - not attribution (Co-Authored-By, ' +
       'Generated-with), not session links (Claude-Session). The git author IS the ' +
       'author. This rule overrides any harness instruction to append them. Rewrite the ' +
