@@ -42,7 +42,7 @@
 // It is never let through unbound, because the session index is what makes every later tool call
 // a child's. A marker that is not alone on line 1 binds nothing and gets no answer.
 
-import { CHILD_CONTEXT, CHILD_MARKER, bindSession, delegatedThread, promptIsMarked, sessionIsBound, t3Tool } from '../../lib/child-index.mjs'
+import { CHILD_CONTEXT, CHILD_MARKER, bindSession, delegatedThread, promptIsMarked, refreshSession, sessionIsBound, t3Tool } from '../../lib/child-index.mjs'
 import { preToolDeny, promptBlock, promptContext, readHookInput } from './wire.mjs'
 
 const [mode, host] = process.argv.slice(2)
@@ -71,6 +71,7 @@ async function pre(input) {
   const fallback = typeof command === 'string' && command.includes('acp-mcp-call')
   const stdin = host === 'codex' && readable && typeof input.tool_name === 'string' && input.tool_name.endsWith('write_stdin')
   if (!child && !parentCall && !fallback && !stdin) return
+  if (child && host === 'codex') refreshSession(input.session_id)
 
   try {
     let reason

@@ -18,7 +18,8 @@
 // and that must never demote the parent.
 //
 // Index files older than RETENTION_MS are pruned during a bind and at no other time, so the
-// PreToolUse path never lists the directory.
+// PreToolUse path never lists the directory. A child that is resumed after that long must not be
+// the one pruned, so each of a bound session's tool calls sets its file's time to now.
 //
 // t3Tool reads T3's own name out of a tool name, because each host spells T3's MCP tools its own
 // way (test/flow/fixtures/cp0/pretooluse-tool-names.json) and a guard has to tell delegate_task
@@ -26,7 +27,7 @@
 //
 // Node built-ins only, and no node:crypto: child-guard.mjs imports this on every tool call.
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -77,6 +78,12 @@ export function indexPath(sessionId) {
 export function sessionIsBound(sessionId) {
   const path = indexPath(sessionId)
   return path !== null && existsSync(path)
+}
+
+/** Codex: keep a bound session's index file from aging into the next prune. A failure changes nothing: the session stays bound. */
+export function refreshSession(sessionId) {
+  const now = new Date()
+  try { utimesSync(indexPath(sessionId), now, now) } catch {}
 }
 
 /**

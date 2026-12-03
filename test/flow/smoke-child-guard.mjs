@@ -395,23 +395,30 @@ try {
     const first = randomUUID()
     context(guard('prompt', 'codex', promptCall(first, TASK), { env: pruneEnv }), 'the first bind')
     const old = randomUUID()
+    const resumed = randomUUID()
     const recent = randomUUID()
     const age = (path, days) => { const at = new Date(Date.now() - days * 86_400_000); utimesSync(path, at, at) }
-    for (const [session, days] of [[old, 15], [recent, 13], [first, 20]]) {
+    for (const [session, days] of [[old, 15], [resumed, 15], [recent, 13], [first, 20]]) {
       writeFileSync(indexFile(session, root), '')
       age(indexFile(session, root), days)
     }
     mkdirSync(indexFile('a-directory', root))
     age(indexFile('a-directory', root), 30)
     silent(guard('pre', 'codex', preCall('codex', randomUUID(), 'Bash', { command: 'ls' }), { env: pruneEnv }), 'an ordinary call')
-    denied(guard('pre', 'codex', preCall('codex', old, 'spawn_agent', {}), { env: pruneEnv }), /\(no spawns\)/, 'a call in the old session')
-    assert.ok(existsSync(indexFile(old, root)), 'a PreToolUse call pruned the index')
-    context(guard('prompt', 'codex', promptCall(first, TASK), { env: pruneEnv }), 'a marked prompt in the 20-day-old session')
-    assert.equal(existsSync(indexFile(old, root)), false, 'a bind left a 15-day-old index file')
+    assert.ok(existsSync(indexFile(old, root)), 'a PreToolUse call in another session pruned the index')
+    silent(guard('pre', 'codex', preCall('codex', resumed, 'Bash', { command: 'ls' }), { env: pruneEnv }), 'an allowed call in the resumed 15-day-old session')
+    assert.ok(Date.now() - statSync(indexFile(resumed, root)).mtimeMs < 60_000, 'a call in a bound session did not refresh its index file')
+    assert.ok(Date.now() - statSync(indexFile(old, root)).mtimeMs > 14 * 86_400_000, 'a call in one session refreshed another session\'s index file')
+    context(guard('prompt', 'codex', promptCall(randomUUID(), TASK), { env: pruneEnv }), 'a bind from another session')
+    assert.equal(existsSync(indexFile(old, root)), false, 'a bind left a 15-day-old index file that no call had touched')
+    assert.ok(existsSync(indexFile(resumed, root)), 'a bind pruned a 15-day-old session that had just made a call')
+    denied(guard('pre', 'codex', preCall('codex', resumed, 'spawn_agent', {}), { env: pruneEnv }), /\(no spawns\)/, 'the resumed session after another session bound')
+    silent(guard('pre', 'codex', preCall('codex', old, 'spawn_agent', {}), { env: pruneEnv }), 'the pruned session')
     assert.ok(existsSync(indexFile(recent, root)), 'a bind pruned a 13-day-old index file')
+    context(guard('prompt', 'codex', promptCall(first, TASK), { env: pruneEnv }), 'a marked prompt in the 20-day-old session')
     assert.ok(existsSync(indexFile(first, root)), 'a bind pruned the session it was binding')
     assert.ok(existsSync(indexFile('a-directory', root)), 'a bind removed something that is not an index file')
-    ok('a bind prunes index files older than 14 days, keeps newer ones and the session it binds, and no PreToolUse call prunes')
+    ok('a bind prunes index files older than 14 days and keeps newer ones and the session it binds; a call in a bound session refreshes its file, so a resumed child outlives the next bind; no PreToolUse call prunes')
   }
   {
     const xdg = randomUUID()
