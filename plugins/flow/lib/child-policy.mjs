@@ -235,6 +235,7 @@ const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/
 // in RUNNER_VERBS alone, so `pnpm add @openai/codex` installs and runs nothing.
 const RUNNER = ['-p', '--package']
 const RUNNER_VERBS = new Map(Object.entries({ npm: ['exec', 'x'], pnpm: ['dlx', 'exec'], yarn: ['dlx'] }))
+const RUNNER_GLOBALS = new Set(['--prefix', '-C', '--dir', '--cwd', '--filter', '-F', '--workspace', '-w', '--userconfig', '--registry', '--loglevel'])
 const PACKAGE_BINS = new Map(Object.entries({ '@anthropic-ai/claude-code': 'claude', '@google/gemini-cli': 'gemini' }))
 const SHELL = ['-o', '-O']
 const WRAPPERS = new Map(Object.entries({
@@ -364,10 +365,11 @@ function commandOf(words, unquote) {
     }
     const word = open.replace(/^\\/, '')
     const name = runner ? packageBin(word) : basename(word)
-    const verbRunner = RUNNER_VERBS.get(name)?.includes(words[at + 1]) ?? false
+    const verbAt = runnerVerbAt(name, words, at)
+    const verbRunner = verbAt >= 0
     const takesValue = verbRunner ? RUNNER : WRAPPERS.get(name)
     if (!takesValue) return { name, args: words.slice(at + 1) }
-    at += verbRunner ? 2 : 1
+    at = verbRunner ? verbAt + 1 : at + 1
     while (at < words.length && words[at].startsWith('-') && words[at] !== '-') {
       if (words[at] === '--') { at++; break }
       if (name === 'command' && LOOKUP.test(words[at])) return null
@@ -377,6 +379,14 @@ function commandOf(words, unquote) {
     runner = takesValue === RUNNER
   }
   return null
+}
+
+function runnerVerbAt(name, words, at) {
+  const verbs = RUNNER_VERBS.get(name)
+  if (!verbs) return -1
+  let next = at + 1
+  while (next < words.length && words[next].startsWith('-') && words[next] !== '--') next += RUNNER_GLOBALS.has(words[next]) ? 2 : 1
+  return verbs.includes(words[next]) ? next : -1
 }
 
 function gitSubcommandAt(args) {

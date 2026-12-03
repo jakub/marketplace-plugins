@@ -714,18 +714,18 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
       'yarn dlx @openai/codex exec x', 'yarn dlx @anthropic-ai/claude-code', 'yarn dlx claude', 'npx @google/gemini-cli', 'npx -y @google/gemini-cli@latest -p x',
       'pnpm dlx @google/gemini-cli', 'yarn dlx @google/gemini-cli -p x', 'bunx @google/gemini-cli', 'npm exec @google/gemini-cli', 'gemini -p x', 'npx gemini', 'env X=1 gemini',
       'timeout 60 gemini -p x', '/usr/local/bin/gemini', 'npx -p @anthropic-ai/claude-code claude -p x', 'yarn dlx -p @google/gemini-cli gemini', 'pnpm dlx --package @openai/codex codex exec x',
-      'env X=1 npx -y @anthropic-ai/claude-code', '(pnpm dlx @anthropic-ai/claude-code)', 'bash -c "yarn dlx @openai/codex"', 'cd /r && pnpm exec codex',
+      'env X=1 npx -y @anthropic-ai/claude-code', '(pnpm dlx @anthropic-ai/claude-code)', 'npm --silent exec @openai/codex', 'npm --prefix /tmp exec codex', 'npm --loglevel=error x @anthropic-ai/claude-code', 'pnpm -C /r dlx @openai/codex', 'yarn --cwd /r dlx claude', 'bash -c "yarn dlx @openai/codex"', 'cd /r && pnpm exec codex',
     ]), [
       'pnpm install', 'pnpm exec eslint .', 'pnpm dlx create-vite@latest app', 'yarn dlx prettier --check .', 'yarn add @openai/codex', 'pnpm add @anthropic-ai/claude-code',
       'npm install -g @google/gemini-cli', 'npm view @anthropic-ai/claude-code version', 'npx -y @anthropic-ai/sdk', 'npx @google/gemini-cli-core', 'pnpm why codex', 'yarn why claude',
-      'which gemini', 'cat gemini.md', 'ls ~/.gemini/config', 'pnpm exec', 'yarn dlx', 'pnpm', 'yarn',
+      'which gemini', 'cat gemini.md', 'ls ~/.gemini/config', 'pnpm exec', 'yarn dlx', 'pnpm', 'yarn', 'npm --silent install', 'npm --prefix /tmp run build', 'pnpm -C /r install @openai/codex',
     ])
     for (const host of ['claude', 'codex', 'antigravity']) {
       for (const [command, cli] of [['npx -y @anthropic-ai/claude-code@latest -p x', 'claude'], ['pnpm dlx @openai/codex@0.173.0', 'codex'], ['yarn dlx @google/gemini-cli', 'gemini']]) {
         assert.ok(policy.childCallProblem(shell[host](command))?.includes(`\`${cli}\` reaches a model`), `${host}: the denial of ${command} does not name ${cli}`)
       }
     }
-    ok('a model CLI behind a package runner is denied by its package name: @anthropic-ai/claude-code, @openai/codex and @google/gemini-cli, with any @version, behind npx, npm exec, bunx, pnpx, pnpm dlx, pnpm exec and yarn dlx; gemini is a model CLI; a runner that runs another package, and an install of one of these, runs')
+    ok('a model CLI behind a package runner is denied by its package name: @anthropic-ai/claude-code, @openai/codex and @google/gemini-cli, with any @version, behind npx, npm exec, bunx, pnpx, pnpm dlx, pnpm exec and yarn dlx, global options ahead of the verb included; gemini is a model CLI; a runner that runs another package, and an install of one of these, runs')
 
     reads([
       ['sudo codex exec x', MODEL], ['sudo -u root -- git push', PUSH], ['sudo -E X=1 claude -p x', MODEL], ['command codex', MODEL], ['command -p git push', PUSH],
