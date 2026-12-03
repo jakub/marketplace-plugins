@@ -58,11 +58,11 @@ export function protectedFileReason(file) {
 // a gripe), so each one is masked before a rule reads the command.
 //
 // The exception is text a shell will run. In a segment that hands a string to `sh -c` (or bash,
-// zsh, ksh, dash), to `eval`, or a heredoc to a shell's stdin, every literal is read again as a
-// command of its own, with its own prose masked the same way, so `bash -lc 'gh pr merge 12'`
-// merges and `bash -c "git commit -m 'about npm publish'"` still publishes nothing. A literal
-// that is only an argument beside such a string is read as a command too; that over-match costs
-// one rephrase. A shell fed through a pipe is not followed.
+// zsh, ksh, dash), to `eval`, to `env -S`, or a heredoc to a shell's stdin, every literal is read
+// again as a command of its own, with its own prose masked the same way, so
+// `bash -lc 'gh pr merge 12'` merges and `bash -c "git commit -m 'about npm publish'"` still
+// publishes nothing. A literal that is only an argument beside such a string is read as a command
+// too; that over-match costs one rephrase. A shell fed through a pipe is not followed.
 //
 // A heredoc's body is the lines after its opener, so the rest of the opener line stays live:
 // `cat <<'G' && git push --force` still pushes. A backslash-newline is one command, and only an
@@ -75,9 +75,18 @@ const FD_REDIRECT = /\d*>&\d*|&>>?/g
 const SEPARATOR = /&&|\|\||[;&|\n]/
 const PLACEHOLDER = /\0(\d+)\0/g
 // Read on a segment whose literals are still placeholders: a shell given -c (alone or in a flag
-// cluster, after any options), a shell whose next word is a literal (a heredoc on its stdin), or
-// eval.
-const RUNS_TEXT = /(?:^|\s)(?:\S*\/)?(?:sh|bash|zsh|ksh|dash)(?:\s+--?[A-Za-z][\w-]*)*?(?:\s+-[A-Za-z]*c[A-Za-z]*(?:\s|$)|\s*\0)|(?:^|\s)eval(?:\s|$)/
+// cluster, after any options), a shell whose next word is a literal (a heredoc on its stdin),
+// eval, or env given -S or --split-string with a literal, after its other options. An option may
+// take a value (a shell's `-o errexit`, `+o posix`, `-O extglob`, `-euo pipefail`; env's `-u NAME`,
+// `-C dir`). A value never starts with `-`, so a run of options reads one way only and a long run
+// of them cannot make the match backtrack.
+const SHELL_OPTION = String.raw`\s+(?:[-+][A-Za-z]*[oO]\s+[A-Za-z][\w-]*|[-+]-?[A-Za-z][\w-]*)`
+const ENV_OPTION = String.raw`\s+(?:(?:-[uC]|--unset|--chdir)\s+[^-\s]\S*|-\S*)`
+const RUNS_TEXT = new RegExp([
+  String.raw`(?:^|\s)(?:\S*\/)?(?:sh|bash|zsh|ksh|dash)(?:${SHELL_OPTION})*?(?:\s+-[A-Za-z]*c[A-Za-z]*(?:\s|$)|\s*\0)`,
+  String.raw`(?:^|\s)eval(?:\s|$)`,
+  String.raw`(?:^|\s)(?:\S*\/)?env(?:${ENV_OPTION})*?\s+(?:-[A-Za-z]*S|--split-string=?)\s*\0`,
+].join('|'))
 const NESTING = 4
 
 // Every literal becomes a numbered placeholder, so the bare and the open reading of a command
@@ -94,14 +103,18 @@ function mask(command) {
   return { text, literals }
 }
 
-// Each shell segment twice: `bare` with literals blanked, `open` with their text restored. A
-// segment that runs its literals as commands is followed by their segments, read the same way.
+// Each shell segment three ways: `bare` with literals blanked, `open` with their text restored,
+// and `held` with each literal still one placeholder inside its word, for a reader that counts
+// words; unquote() gives such a word its text back. A segment that runs its literals as commands
+// is followed by their segments, read the same way.
 export function segments(command, depth = 0) {
   const { text, literals } = mask(command)
   return text.split(SEPARATOR).flatMap((segment) => {
     const own = {
       bare: segment.replace(PLACEHOLDER, ' '),
       open: segment.replace(PLACEHOLDER, (_m, i) => ` ${literals[i]} `),
+      held: segment,
+      unquote: (word) => word.replace(PLACEHOLDER, (_m, i) => literals[i]),
     }
     if (depth >= NESTING || !RUNS_TEXT.test(segment)) return [own]
     return [own, ...[...segment.matchAll(PLACEHOLDER)].flatMap(([, i]) => segments(literals[i], depth + 1))]

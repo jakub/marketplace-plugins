@@ -101,6 +101,8 @@ answers('pass', "gripe add <<'G'\nthe guard asked about cargo publish\nG", 'publ
 answers('pass', `bash -c "git commit -m 'notes on npm publish'"`, 'publishing named in prose inside a shell string')
 answers('pass', "cat <<'G' > release.sh\ncargo publish\nG", 'a heredoc written to a file, not to a shell')
 answers('pass', "bash -lc 'cargo publish --dry-run'", 'a dry run inside a shell string')
+answers('pass', 'env NOTE="cargo publish" ls', 'publishing named in a quoted env assignment')
+answers('pass', 'bash -o errexit release.sh "cargo publish"', 'a quoted argument to a script a shell runs with options')
 
 console.log('\ntext a shell runs is a command, on both hosts')
 for (const [name, command] of [
@@ -109,6 +111,11 @@ for (const [name, command] of [
   ['a publish handed to eval', 'eval "twine upload dist/*"'],
   ['a publish in a heredoc on a shell\'s stdin', "bash <<'S'\ncd pkg\ncargo publish\nS"],
   ['a publish two shells deep', `bash -c "sh -c 'gem push pkg/x.gem'"`],
+  ['a publish in a bash -c string after a valued option', 'bash -o errexit -c "cargo publish"'],
+  ['a publish in a bash -c string after a cluster ending in o', 'bash -euo pipefail -c "npm publish"'],
+  ['a publish in a bash -c string after +o and -O', 'bash +o posix -O extglob -c "cargo publish"'],
+  ['a publish handed to env -S', 'env -S "npm publish --access public"'],
+  ['a publish handed to env --split-string=', 'env -i --split-string="cargo publish"'],
 ]) answers('publish', command, name)
 
 console.log('\nan uninspectable call: Codex fails closed, Claude fails open')
@@ -137,6 +144,8 @@ for (const [name, command] of [
   ['a merge in a sh -c string after a cd', `cd /tmp && sh -c "gh pr merge 12 --squash"`],
   ['the REST endpoint in a shell string', `bash -c 'gh api -X PUT "repos/jakub/x/pulls/12/merge"'`],
   ['a merge in a heredoc on a shell\'s stdin', "bash -s <<'S'\ngh pr merge 12\nS"],
+  ['a merge in a bash -c string after valued options', 'bash -euo pipefail -c "gh pr merge 12 --squash"'],
+  ['a merge handed to env -S', 'env -S "gh pr merge 12"'],
 ]) answers('deny', command, name)
 answers('deny', `cargo publish && ${MERGE}`, 'a publish beside a merge is denied, never asked')
 answers('deny', MERGE, 'a subdirectory is still the repo', { cwd: join(managed, 'src') })
@@ -177,6 +186,8 @@ for (const [name, command] of [
   ['a comment quoting the command', 'gh pr comment 12 -b "run gh pr merge once green"'],
   ['a heredoc body naming it', "gripe add <<'G'\nthe guard denied gh pr merge 12\nG"],
   ['the executor in a shell string', `bash -lc 'node ${EXECUTOR} 12 ${SHA}'`],
+  ['the executor in a shell string after valued options', `bash -euo pipefail -c 'node ${EXECUTOR} 12 ${SHA}'`],
+  ['the executor handed to env -S', `env -S "node ${EXECUTOR} 12 ${SHA}"`],
   ['prose inside a shell string', `bash -c "git commit -m 'gh pr merge once green'"`],
   ['reading the pull request', 'gh pr view 12 --json state,mergeCommit'],
   ['a local merge', 'git merge --ff-only origin/main'],

@@ -11,8 +11,9 @@
 //     pull_request_merge.
 //   - In every session, on run_command's CommandLine: the backlog and git rules
 //     (lib/git-policy.mjs), the managed-repo merge rule and registry publication
-//     (lib/hook-policy.mjs). Publication is denied where Claude asks, because agy runs an `ask`
-//     with no prompt under full-access.
+//     (lib/hook-policy.mjs), and acpCallProblem when the command names acp-mcp-call, T3's shell
+//     route to its tools. Publication is denied where Claude asks, because agy runs an `ask` with
+//     no prompt under full-access.
 //   - In every session, protected files on write_file's and edit_file's Path.
 // The first reason found is the answer.
 //
@@ -74,7 +75,12 @@ async function shellProblem(toolInput, cwd) {
     return reason && `${reason} agy runs a hook's ask with no prompt under full-access, so publication from a session is blocked.\n` +
       'Registry publication stays manual. Ask the human to run the publish command in their own terminal after they check the version number and the package contents.'
   }
-  return backlogProblem(command) ?? gitProblem(command) ?? mergeDenialFor({ command, cwd }) ?? registry()
+  const fallback = async () => {
+    if (!command.includes('acp-mcp-call')) return null
+    const { acpCallProblem } = await import('../../lib/child-policy.mjs')
+    return acpCallProblem({ host: 'antigravity', command })
+  }
+  return backlogProblem(command) ?? gitProblem(command) ?? mergeDenialFor({ command, cwd }) ?? registry() ?? fallback()
 }
 
 async function editProblem(toolInput) {

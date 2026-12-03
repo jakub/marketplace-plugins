@@ -50,6 +50,8 @@ export function t3Tool(host, toolName) {
   return prefix !== undefined && typeof toolName === 'string' && toolName.startsWith(prefix) ? toolName.slice(prefix.length) : null
 }
 
+export const t3ToolName = (host, tool) => `${T3_PREFIX[host]}${tool}`
+
 /** Whether line 1 of a task, as the orchestrator wrote it, is the marker alone. */
 export function taskIsMarked(task) {
   if (typeof task !== 'string') return false

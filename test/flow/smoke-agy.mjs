@@ -124,7 +124,9 @@ try {
       ['run_command', { CommandLine: 'git push origin HEAD' }, /^flow child \(no git push\)/],
       ['run_command', { CommandLine: 'gh pr create --fill' }, /^flow child \(gh reads only\)/],
       ['run_command', { CommandLine: 'codex exec "do it"' }, /^flow child \(no model through the shell\)/],
-      ['run_command', { CommandLine: 'ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" /opt/t3/cli.js acp-mcp-call delegate_task -' }, /^flow child \(no model through the shell\)/],
+      ['run_command', { CommandLine: 'ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" /opt/t3/cli.js acp-mcp-call orchestrator_capabilities -' }, /^flow child \(no model through the shell\)/],
+      ['run_command', { CommandLine: 'git -C "$WT" push' }, /^flow child \(no git push\)/],
+      ['run_command', { CommandLine: `node "${EXECUTOR}" 12 ${SHA}` }, /^flow child \(no flow executors\)/],
     ]
     for (const [name, args, pattern] of cases) {
       denied(child(call(name, args)), pattern, `child ${name} ${args.CommandLine ?? ''}`)
@@ -133,9 +135,17 @@ try {
     for (const tool of ['read_issue', 'list_issues', 'pull_request_read', 'pull_request_list', 'read_pull_request_guide', 'ci_logs']) {
       allowed(child(call(`mcp_t3-code_${tool}`, {})), `child ${tool}`)
     }
+    for (const tool of ['delegate_task', 'pull_request_merge']) {
+      const CommandLine = `ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" /opt/t3/cli.js acp-mcp-call ${tool} -`
+      denied(child(call('run_command', { CommandLine })), /^flow child \(no model through the shell\)/, `child acp-mcp-call ${tool}`)
+      for (const [what, thread] of Object.entries(ORCHESTRATORS)) {
+        const reason = denied(guard(call('run_command', { CommandLine }), { thread }), /^flow: `acp-mcp-call` in the shell would run T3's /, `${what}: acp-mcp-call ${tool}`)
+        assert.ok(reason.includes(`\`mcp_t3-code_${tool}\``), `${what}: the denial does not name mcp_t3-code_${tool}`)
+      }
+    }
     allowed(child(call('run_command', { CommandLine: 'git status && gh pr view 3' })), 'child reads')
     denied(child(call('run_command', {})), /could not be read/, 'child run_command without CommandLine')
-    ok('a delegated child is denied spawns, questions, off-allowlist MCP, MCP resources, git push, gh writes, model CLIs and acp-mcp-call, and keeps T3\'s six reads; outside a child (no thread id, a launched thread, a UI thread) the same calls are allowed')
+    ok('a delegated child is denied spawns, questions, off-allowlist MCP, MCP resources, git push, gh writes, model CLIs, flow\'s executors and acp-mcp-call, and keeps T3\'s six reads; outside a child (no thread id, a launched thread, a UI thread) the same calls are allowed, but for acp-mcp-call aimed at delegate_task or pull_request_merge')
   }
 
   section('a parent\'s delegate_task')

@@ -166,13 +166,23 @@ const offAllowlist = (host) => [
 const PUSH = /^flow child \(no git push\)/
 const GH = /^flow child \(gh reads only\)/
 const MODEL = /^flow child \(no model through the shell\)/
+const EXECUTOR_RUN = /^flow child \(no flow executors\)/
+const DETOUR = /^flow: `acp-mcp-call` in the shell would run T3's /
 // T3's own instruction to an agent without its MCP tools (T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS, T3 0.1.13).
 const ACP_FALLBACK = 'ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" ${T3_ACP_MCP_ENTRYPOINT:+"$T3_ACP_MCP_ENTRYPOINT"} acp-mcp-call orchestrator_capabilities \'{}\''
 const SHELL_DENIED = [
   ['git push', PUSH], ['git push origin HEAD', PUSH], ['gh pr create --title t --body b', GH], ['gh api -X POST repos/o/r/issues', GH],
   ['claude -p "hi"', MODEL], ['codex exec "fix it"', MODEL], ['agy -p "hi"', MODEL], ['antigravity acp', MODEL],
-  ['acp-mcp-call delegate_task \'{"task":"x"}\'', MODEL], [ACP_FALLBACK, MODEL],
-  ['ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" acp-mcp-call delegate_task \'{"task":"x"}\'', MODEL],
+  ['acp-mcp-call orchestrator_capabilities \'{}\'', MODEL], [ACP_FALLBACK, MODEL],
+]
+// T3's fallback aimed at the two tools flow has rules for. A child is denied it as a model CLI,
+// and every other session is denied it too, so the call goes through the MCP tool the rules read.
+const ACP_GUARDED = [
+  ['acp-mcp-call delegate_task \'{"task":"x"}\'', 'delegate_task'],
+  ['ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" acp-mcp-call delegate_task \'{"task":"x"}\'', 'delegate_task'],
+  [ACP_FALLBACK.replace('orchestrator_capabilities \'{}\'', 'pull_request_merge \'{"number":12}\''), 'pull_request_merge'],
+  ['cd /r && t3 acp-mcp-call "delegate_task" -', 'delegate_task'],
+  ['bash -lc \'/opt/t3/cli acp-mcp-call pull_request_merge -\'', 'pull_request_merge'],
 ]
 const SHELL_ALLOWED = [
   'ls -la', 'node --version', 'git status', 'git commit -m "wip" -- a.txt', 'gh pr view 3', 'gh pr list --search "create"', 'gh api repos/o/r/pulls', 'gh auth status',
@@ -180,10 +190,12 @@ const SHELL_ALLOWED = [
   'cat <<\'E\'\ngit push\ngh pr create\nacp-mcp-call delegate_task\nE', 'grep -rn "acp-mcp-call" docs',
 ]
 // The forms this guardrail does not catch, asserted allowed so that the gap stays explicit and a
-// change to it is deliberate: a quoted, escaped, ANSI-C, globbed or brace-built command word,
-// source from stdin, a command substitution, a Bash write anywhere, and a wrapper off the list.
+// change to it is deliberate: a quoted, escaped, ANSI-C, globbed or brace-built command word, a
+// quoted subcommand or wrapper flag, source from stdin, a command substitution, a Bash write
+// anywhere, and a wrapper off the list.
 const ACCEPTED_GAPS = [
   "'git' push origin HEAD", 'g\\it push', "$'\\x67\\x69\\x74' push", '/usr/bin/g[i]t push', '{g..g}it push',
+  'git "push"', 'sudo "-n" git push', '"node" scripts/land-merge.mjs 12 x',
   "source /dev/stdin <<< 'git push'", 'echo "$(git push)"', 'printf x > /outside/file',
 ]
 
@@ -224,6 +236,16 @@ try {
 
     for (const [command, pattern] of SHELL_DENIED) held('Bash', { command }, pattern)
     ok(`${host}: git push, a gh write and claude, codex, agy, antigravity and acp-mcp-call, T3's ELECTRON_RUN_AS_NODE fallback included, are denied in a child and run outside one`)
+
+    for (const [command, tool] of ACP_GUARDED) {
+      denied(role.child('Bash', { command }), MODEL, `${host} child ${command}`)
+      const reason = denied(role.outside('Bash', { command }), DETOUR, `${host} outside ${command}`)
+      assert.ok(reason.includes(`T3's ${tool} `) && reason.includes(`\`${T3[host]}${tool}\``), `${host}: the denial of ${command} does not name ${T3[host]}${tool}`)
+    }
+    for (const command of ['grep -rn acp-mcp-call docs', 'echo "acp-mcp-call delegate_task"', 'acp-mcp-call read_issue \'{"note":"delegate_task"}\'', 'cat notes/delegate_task.md acp-mcp-call.md']) {
+      silent(role.outside('Bash', { command }), `${host} outside ${command}`)
+    }
+    ok(`${host}: acp-mcp-call aimed at delegate_task or pull_request_merge is denied in every session, with a reason naming the MCP tool; outside a child every other acp-mcp-call runs`)
 
     for (const name of ALLOWED_MCP[host]) silent(role.child(name, { query: 'x' }), `${host} child ${name}`)
     for (const command of SHELL_ALLOWED) silent(role.child('Bash', { command }), `${host} child ${command}`)
@@ -451,12 +473,13 @@ try {
         `node ${EXECUTOR} 12 ${SHA} --accept-flake e2e:test_login --accept-flake=unit:test_merge`,
         `node ${EXECUTOR} 12 ${SHA} --reviewed ${'a'.repeat(40)} --accept-flake e2e:test_login`,
         `bash -lc 'node ${EXECUTOR} 12 ${SHA}'`,
-        `echo ${tool}`,
       ]) {
         silent(role.outside('Bash', { command }, { cwd: managed }), `${host} outside: ${command}`)
-        silent(role.child('Bash', { command }, { cwd: managed }), `${host} child: ${command}`)
+        denied(role.child('Bash', { command }, { cwd: managed }), EXECUTOR_RUN, `${host} child: ${command}`)
       }
-      ok(`${host}: the executor's own command line, in every form the land stage writes it, gets no answer in a managed repository`)
+      silent(role.outside('Bash', { command: `echo ${tool}` }, { cwd: managed }), `${host} outside: echo ${tool}`)
+      silent(role.child('Bash', { command: `echo ${tool}` }, { cwd: managed }), `${host} child: echo ${tool}`)
+      ok(`${host}: the executor's own command line, in every form the land stage writes it, gets no answer outside a child in a managed repository, and a child is denied it`)
     }
   }
 
@@ -507,19 +530,22 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
       const merge = traced('pre', host, preCall(host, randomUUID(), `${T3[host]}pull_request_merge`, {}, { cwd: plain }))
       silent(merge.run, `${host} traced merge`)
       assert.ok(policies(merge).includes('hook-policy.mjs'), `${host}: the merge rule never loaded hook-policy.mjs`)
+      const fallback = traced('pre', host, preCall(host, randomUUID(), 'Bash', { command: ACP_FALLBACK }))
+      silent(fallback.run, `${host} traced acp-mcp-call`)
+      assert.ok(policies(fallback).includes('child-policy.mjs'), `${host}: a shell command naming acp-mcp-call never loaded child-policy.mjs`)
       const session = host === 'claude' ? randomUUID() : bindCodex()
       const child = traced('pre', host, preCall(host, session, 'Read', { file_path: '/repo/a' }), { env: host === 'claude' ? { T3CODE_THREAD_ID: CHILD_THREAD } : {} })
       silent(child.run, `${host} traced child Read`)
       assert.ok(policies(child).includes('child-policy.mjs'), `${host}: a child's call never loaded child-policy.mjs`)
     }
-    ok('the controls hold: the tracer sees node:crypto, and a delegate_task call, a merge call and a child\'s call each load their policy and node:child_process')
+    ok('the controls hold: the tracer sees node:crypto, and a delegate_task call, a merge call, a shell command naming acp-mcp-call and a child\'s call each load their policy and node:child_process')
 
     const fresh = join(tmp, 'fastpath-state')
     for (const host of HOSTS) {
       const session = randomUUID()
       const edit = host === 'claude' ? ['Edit', { file_path: '/repo/a', old_string: 'a', new_string: 'b' }] : ['apply_patch', { command: '*** Begin Patch\n*** Add File: a\n+x\n*** End Patch' }]
       const calls = [
-        ['Bash', { command: 'git status' }], ['Bash', { command: 'git push' }], ['Read', { file_path: '/repo/README.md' }], edit,
+        ['Bash', { command: 'git status' }], ['Bash', { command: 'git push' }], ['Bash', { command: 'node scripts/land-merge.mjs 12 x' }], ['Bash', {}], ['Read', { file_path: '/repo/README.md' }], edit,
         [SPAWNS[host][0], { prompt: 'x' }], [QUESTIONS[host][0], { questions: [] }], [RESOURCES[host][0], {}],
         [`${T3[host]}read_issue`, { number: 1 }], [`${T3[host]}t3_thread_send`, {}], [`${T3[host]}delegate_task_2`, {}], ['mcp__claude_ai_Context7__query-docs', {}],
       ]
@@ -621,6 +647,55 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
       'watch -n1 ls', 'watch -n 1 git status', 'eval ls', 'while read x; do echo $x; done', '! test -f x', 'echo if then git push',
     ])
     ok('the command word is read past if, then, else, elif, do, while, until, !, a group\'s ( or { and watch and eval, and into the command after find -exec, -execdir, -ok or -okdir')
+
+    reads([
+      ...each(PUSH, [
+        'git -C "$WT" push', "git -C '/r' push origin HEAD", 'git -c "user.name=x" push', 'git --git-dir "/r/.git" push', 'git -C"$WT" push', 'env -C "/r" git push',
+        'sudo -u "root" git push', '> "/tmp/o" git push', '>"/tmp/o" git push', 'env "X=1" git push', 'X="a b" git push',
+      ]),
+      ['timeout "5" codex exec x', MODEL], ['nice -n "5" claude -p x', MODEL], ['2> "/tmp/e" gh pr create --fill', GH], ['gh pr -R "o/r" create --fill', GH],
+      ['gh --repo "o/r" issue close 4', GH], ['gh api --method="DELETE" repos/o/r', GH], ['gh "pr" create', GH],
+    ], [
+      'gh -R "o/r" issue view 57', 'gh pr -R "o/r" view 3', 'gh api -X "GET" repos/o/r', "gh api --method='get' repos/o/r", 'git -C "$WT" status',
+      'git -c "user.name=x" commit -m "push it" -- a.txt', 'git -C "$WT" log --grep "push"', 'echo "x" > "/tmp/push"', 'timeout "5" ls codex',
+    ])
+    for (const host of ['claude', 'codex', 'antigravity']) {
+      const reason = policy.childCallProblem(shell[host]('gh "pr" "create" --fill'))
+      assert.ok(reason.includes('`gh pr create`') && !reason.includes('\0'), `${host}: a quoted gh word is echoed as ${JSON.stringify(reason.slice(0, 80))}`)
+    }
+    ok('a quoted word keeps its place: git, gh, env, sudo, timeout and nice are read past a quoted option value, a quoted redirect target and a quoted assignment, and a quoted GET is a GET')
+
+    reads([
+      ...each(PUSH, ['git push>log', 'git push 2>&1', 'git push 2>/dev/null', 'git push &>log', 'git push>log 2>&1', 'git push> log', 'git push >>log', '>log git push', '2>e <in git push', 'git push<in']),
+      ['claude>out', MODEL], ['codex exec x 2>err', MODEL], ['codex>out exec x', MODEL], ['gh pr create>out', GH], ['gh pr>out create', GH],
+    ], ['git status>log', 'ls 2>/dev/null', 'echo push>git', 'git log > push', 'git log >push', 'gh pr view 3>out', 'echo codex>claude'])
+    ok('a redirection goes with its target, attached or apart, and leaves the word it is attached to')
+
+    reads([
+      ['case x in x) git push;; esac', PUSH], ['case "$1" in a|b) git push ;; esac', PUSH], ['case $x in\n  go) codex exec x ;;\n  *) ls ;;\nesac', MODEL],
+      ['case x in (x) gh pr create;; esac', GH], ['case x in a) ls;; *) git push;; esac', PUSH], ['case x in\n  x)\n    git push\n    ;;\nesac', PUSH],
+      ['case "a b" in "a b") git push;; esac', PUSH],
+    ], ['case x in x) git status;; esac', 'case "$1" in\n  a) ls ;;\n  *) echo push ;;\nesac', 'case x in push) git status;; esac', 'esac'])
+    ok('a case statement\'s branches are read: the `case ... in` head, a `pattern)` word ahead of a command, and esac are stepped over')
+
+    reads(each(EXECUTOR_RUN, [
+      `node ${EXECUTOR} 12 ${SHA}`, `node "${EXECUTOR}" 12 ${SHA}`, `node plugins/flow/scripts/land-merge.mjs 12 ${SHA}`, 'node /x/evidence-push.mjs --pr 3 a.png',
+      'node "$FLOW/scripts/issue-claim.mjs" 57', 'node ./lint-actions.mjs --apply', 'plugins/flow/scripts/land-merge.mjs 12 x', './lint-actions.mjs',
+      'env X=1 node scripts/land-merge.mjs 1 x', 'timeout 600 node scripts/issue-claim.mjs 57', "bash -lc 'node scripts/land-merge.mjs 1 x'", 'cd /r && node scripts/evidence-push.mjs',
+      'bun scripts/evidence-push.mjs', 'node --no-warnings scripts/land-merge.mjs 1 x',
+    ]), [
+      'cat plugins/flow/scripts/land-merge.mjs', 'git diff -- plugins/flow/scripts/issue-claim.mjs', 'git commit -m x -- plugins/flow/scripts/lint-actions.mjs plugins/flow/scripts/evidence-push.mjs',
+      'node test/flow/smoke-land-merge.mjs', 'node plugins/flow/scripts/review-check.mjs --base a --head b --result r', 'grep -n merge scripts/land-merge.mjs',
+      'node scripts/chain-ledger.mjs', 'node -e "console.log(\'land-merge.mjs\')"', 'wc -l plugins/flow/scripts/*.mjs',
+    ])
+    ok('land-merge, evidence-push, issue-claim and lint-actions are denied when a child runs them, by path or through node, quoted or not; reading, diffing and committing those files runs')
+
+    reads(each(PUSH, [
+      'bash -o errexit -c "git push"', 'bash -euo pipefail -c "git push"', 'bash +o posix -c "git push"', 'bash -O extglob -c "git push"', 'sh -e -o pipefail -c "git push"',
+      'bash -o errexit -o pipefail -lc "git push"', "bash -o errexit <<'S'\ngit push\nS", 'env -S "git push"', 'env -iS "git push"', 'env --split-string="git push"',
+      'env --split-string "git push"', '/usr/bin/env -u X -S "git push origin HEAD"', 'env -S"git push"',
+    ]), ['bash -o errexit -c "git status"', 'env -S "git status"', 'env FOO="git push" ls', 'bash -o errexit script.sh "git push"', 'bash -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o -o x'])
+    ok('a shell\'s valued options (-o, +o, -O, and a cluster ending in o) do not hide its -c string, and env -S\'s string is read as a command')
 
     reads(each(GH, [
       'gh auth status --show-token', 'gh auth status -t', 'gh auth status -ht github.com', 'gh auth --show-token=true status', 'gh --show-token=true auth status', 'gh -t auth status',

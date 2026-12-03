@@ -2,7 +2,8 @@
 // The child guard, one adapter for Claude and Codex.
 //
 //   child-guard.mjs pre <claude|codex>   PreToolUse, every tool: hold a delegated child, check a
-//                                        parent's delegate_task, route a managed merge
+//                                        parent's delegate_task, route a managed merge, refuse
+//                                        T3's shell fallback to either tool
 //   child-guard.mjs prompt codex         UserPromptSubmit: bind a Codex session whose task carries
 //                                        the child marker
 //
@@ -10,21 +11,24 @@
 // session is a delegated child. This file reads the call, asks them, and answers in wire.mjs's
 // shapes. It allows by printing nothing, and it exits 0 on every path.
 //
-// pre applies three rule sets:
+// pre applies four rule sets:
 //   - In a delegated child, childCallProblem. Claude reads the role from T3CODE_THREAD_ID, and
 //     Codex from the session index the prompt hook wrote.
 //   - In every other session, delegateTaskProblem on T3's delegate_task.
 //   - In every other session, mergeToolDenialFor on T3's pull_request_merge, with the
 //     repository taken from the call's cwd.
-// A child's delegate_task or pull_request_merge is off its MCP allowlist, so the first rule set
-// has already denied it and the other two never run in a child.
+//   - In every other session, acpCallProblem on a Bash command that names acp-mcp-call, T3's
+//     shell route to its tools, which would carry either tool past the two rules above.
+// A child's delegate_task or pull_request_merge is off its MCP allowlist and its acp-mcp-call is a
+// model CLI, so the first rule set has already denied them and the other three never run in a child.
 //
 // The PreToolUse group matches every tool in every session, so the path an ordinary call takes is
-// the cost every tool call pays. Outside a child, a call that is neither of T3's two tools exits
-// after stdin and one env read (Claude) or one existsSync (Codex). The policy modules, and the
-// node:child_process they bring, are imported only past that gate. The prompt path makes one
-// string test for the marker and stops there without one. test/flow/smoke-child-guard.mjs holds
-// both, so new work goes behind the gate.
+// the cost every tool call pays. Outside a child, a call that is neither of T3's two tools nor a
+// Bash command naming acp-mcp-call exits after stdin, one env read (Claude) or one existsSync
+// (Codex), and one string test on a Bash command. The policy modules, and the node:child_process
+// they bring, are imported only past that gate. The prompt path makes one string test for the
+// marker and stops there without one. test/flow/smoke-child-guard.mjs holds both, so new work goes
+// behind the gate.
 //
 // A body this cannot read exits open outside a child: a catch-all that failed closed would block
 // every tool call after a harness change. In a child everything it cannot read or check is denied.
@@ -58,7 +62,9 @@ async function pre(input) {
   const child = host === 'claude' ? delegatedThread() : readable && sessionIsBound(input.session_id)
   const tool = readable ? t3Tool(host, input.tool_name) : null
   const parentCall = tool === 'delegate_task' || tool === 'pull_request_merge'
-  if (!child && !parentCall) return
+  const command = readable && input.tool_name === 'Bash' && plainObject(input.tool_input) ? input.tool_input.command : undefined
+  const fallback = typeof command === 'string' && command.includes('acp-mcp-call')
+  if (!child && !parentCall && !fallback) return
 
   try {
     let reason
@@ -70,6 +76,9 @@ async function pre(input) {
     } else if (tool === 'delegate_task') {
       const { delegateTaskProblem } = await import('../../lib/child-policy.mjs')
       reason = delegateTaskProblem(input.tool_input)
+    } else if (fallback) {
+      const { acpCallProblem } = await import('../../lib/child-policy.mjs')
+      reason = acpCallProblem({ host, command })
     } else {
       const { mergeToolDenialFor } = await import('../../lib/hook-policy.mjs')
       reason = mergeToolDenialFor({ cwd: input.cwd })
