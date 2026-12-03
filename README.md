@@ -12,8 +12,10 @@ node ~/.codex/plugins/cache/jakub/flow/<version>/scripts/codex-trust.mjs
 
 # Antigravity (agy): install from a committed ref of this checkout
 node plugins/flow/scripts/install-agy.mjs --ref <sha>
-# T3 runs agy with a private home: add --plugins-json <T3 home>/config/plugins.json,
-# or link that path to ~/.gemini/config/plugins.json
+# T3 launches its agy with --gemini-dir set to a private home, which reads its own plugins.json.
+# Find that file with `ls ~/.t3/userdata/providers/antigravity/*/config/` and install there too.
+node plugins/flow/scripts/install-agy.mjs --ref <sha> --plugins-json ~/.t3/userdata/providers/antigravity/<hash>/config/plugins.json
+# A link at that path to ~/.gemini/config/plugins.json works in place of the second install.
 ```
 
 ## Plugins
