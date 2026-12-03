@@ -1,7 +1,7 @@
 ---
 name: babysit
 description: Watch one open PR through CI and review bots until it's ready to land, fixing the real findings along the way. Never merges. Use when the user asks to monitor, watch or babysit a PR.
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, Agent, TaskOutput, TaskStop, SendMessage, Monitor, PushNotification, AskUserQuestion, Skill, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__watch_pull_request, mcp__t3-code__unwatch_pull_request, mcp__t3-code__schedule_task, mcp__t3-code__delete_scheduled_task, mcp__t3-code__t3_thread_send, mcp__t3-code__pull_request_read, mcp__t3-code__pull_request_respond, mcp__t3-code__ci_logs, mcp__t3-code__ci_rerun
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, Agent, TaskOutput, TaskStop, SendMessage, Monitor, PushNotification, AskUserQuestion, Skill, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__watch_pull_request, mcp__t3-code__unwatch_pull_request, mcp__t3-code__schedule_task, mcp__t3-code__delete_scheduled_task, mcp__t3-code__t3_thread_read, mcp__t3-code__pull_request_read, mcp__t3-code__pull_request_respond, mcp__t3-code__ci_logs, mcp__t3-code__ci_rerun
 ---
 
 # babysit
@@ -50,7 +50,10 @@ Reply and resolve with the right tool for your host:
 
 ## Rounds
 
-Each round runs from new activity to pushed fixes and answered threads:
+Each round runs from new activity to pushed fixes and answered threads.
+
+- **In T3 Code**, run the steps below.
+- **Outside T3 Code**, there's no cross-family review. Gather first (step 1). If the round needs a review, which a code fix, an external commit, or a conflict resolution each does, stop there and tell the user to run babysit in T3 Code. Stop before any rebase, fix, or push, because each one spends CI runs and review requests on a head you can't get reviewed. A round that only replies can go on.
 
 1. **Gather** against the current head: check the full rollup (never a bare exit code), new comments, reviews, and unresolved threads (`pull_request_read` with `sections: ["summary", "checks", "conversation"]` in T3 Code; `gh` elsewhere), and record the head SHA.
 2. **Rebase first.** If the base branch moved, rebase now, re-run the checks selected by `issue` inv.3, and push with `--force-with-lease`. Rebasing after fixes throws away the CI runs and reviews they earned.
@@ -65,7 +68,7 @@ Each round runs from new activity to pushed fixes and answered threads:
 5. **Push once**, then reply to and resolve the round's threads, citing the pushed SHA (and including the annotated image if a browser-rendered view changed).
 6. **Wait, then gather.** Gather once CI finishes and reviewers respond. Only a clean pass (§Triage) marks the PR clean.
 
-Fix small findings yourself, and hand larger rounds to a write seat (`delegate_task` in T3 Code, `flow:implementer` in Claude Code, native spawn in Codex). In T3 Code, run cross-family reviews through `delegate_task` in a detached review worktree and verify coverage with `scripts/review-check.mjs` (`delegate` §3). Outside T3, cross-family review isn't available; stop and tell the user to run in T3 when cross-family review is required.
+Fix small findings yourself, and hand larger rounds to a write seat (`delegate_task` in T3 Code, `flow:implementer` in Claude Code, native spawn in Codex). In T3 Code, run cross-family reviews through `delegate_task` in a detached review worktree and verify coverage with `scripts/review-check.mjs` (`delegate` §3). Before the first Codex child, pass `delegate` §1's Codex trust check, and send no Codex child if it fails.
 
 A fix round is one batch of code changes made in response to review (replies, rejections, and investigations don't count). The breaker caps runs at **3 fix rounds on `low` and 5 otherwise**, continuing the running total journaled on the linked issue without resetting at hand-off or tier escalation. Journal the total after every batch. Review the last allowed batch, and never start another batch past the cap.
 

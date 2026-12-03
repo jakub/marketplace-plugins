@@ -1,7 +1,7 @@
 ---
 name: prep
 description: Turn an issue or a free-text idea into a ready-for-agent issue. Nothing enters the tracker any other way. Use only when the user asks to prep or grill a specific issue or idea. Never start it on your own from other work, a defect you found, or a "what next" survey.
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, Skill, AskUserQuestion, Agent, SendMessage, TaskOutput, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__t3_thread_send
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, Skill, AskUserQuestion, Agent, SendMessage, TaskOutput, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__t3_thread_read
 ---
 
 # prep
@@ -69,7 +69,7 @@ Make minor design calls yourself and journal them. Escalate every trust-model fo
 
 How the legs run on each host:
 
-- **In T3 Code**, run scouts and dialectic legs through `delegate_task` with `<flow-child>` on line 1, `role: "general"`, and an explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for `antigravity`; see `delegate`). Launch proposal legs together so their wakes bring the sheets back, then start a fresh `delegate_task` per leg with the rival proposals for the critique round. Snapshot the tree before and after with `tree-snapshot.mjs`.
+- **In T3 Code**, run scouts and dialectic legs through `delegate_task` with `<flow-child>` on line 1, `role: "general"`, and an explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for `antigravity`; see `delegate`). Before the first Codex scout or leg, pass `delegate` §1's Codex trust check, and send no Codex child if it fails, because it would run unheld. Launch proposal legs together so their wakes bring the sheets back, then start a fresh `delegate_task` per leg with the rival proposals for the critique round. Snapshot the tree before and after with `tree-snapshot.mjs`.
 - **In Claude Code**, run native same-family legs as background `Agent` seats so `SendMessage` can deliver the rival proposal.
 - **In Codex**, run native same-family legs and use `followup_task` to deliver the rival proposal and start the next turn (`send_message` only queues text and doesn't resume the seat).
 

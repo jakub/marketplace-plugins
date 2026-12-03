@@ -1,7 +1,7 @@
 ---
 name: issue
 description: Implement one ready-for-agent issue hands-off, through a pushed, reviewed, evidenced PR, then hand it to babysit. Never merges. Use when the user asks to run a specific issue number. Never start it from a finished prep, a defect you found, or a survey.
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, TaskOutput, TaskStop, PushNotification, Agent, SendMessage, AskUserQuestion, Skill, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__t3_thread_send
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, TaskOutput, TaskStop, PushNotification, Agent, SendMessage, AskUserQuestion, Skill, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__t3_thread_read
 ---
 
 # issue
@@ -34,7 +34,7 @@ GOOD
 
 Before modifying anything or spawning seats, verify that cross-lab delegation works:
 
-- **In T3 Code**, call `orchestrator_capabilities` and confirm every provider you need (`claudeAgent`, `codex`, and `antigravity` when using `Neon`) reports `canRunCrossProviderChildTask: true`, with write access to `<repo>/.flow-worktrees/`. Also confirm your parent `runtimeMode` is at least as wide as any child you will spawn (`full-access` is required to spawn an `antigravity` child).
+- **In T3 Code**, call `orchestrator_capabilities` and confirm every provider you need (`claudeAgent`, `codex`, and `antigravity` when using `Neon`) reports `canRunCrossProviderChildTask: true`, with write access to `<repo>/.flow-worktrees/`. Also confirm your parent `runtimeMode` is at least as wide as any child you will spawn (`full-access` is required to spawn an `antigravity` child). Then pass `delegate` §1's Codex trust check, `node <plugin-root>/scripts/codex-trust.mjs` with exit 0. Codex skips an untrusted hook and says nothing, so without that exit a Codex child would run unheld.
 - **Outside T3 Code**, cross-family delegation isn't available. Because `issue` requires cross-family review, stop before claiming or changing anything and tell the user to run it in T3 Code.
 
 If preflight fails, stop without writing anything (no label, comment, or ping). Never label a failed start `needs-human` (that blocks the next claim), and never write the code yourself just because a seat couldn't start.
