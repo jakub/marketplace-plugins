@@ -1,8 +1,8 @@
 // Adding flow's lines to a repository's common .git/info/exclude. The issue claim keeps
-// `/.flow-worktrees/` and `/.flow-scratch/` there, and seat open keeps `/.flow-worktrees/` there
-// before it adds a review worktree, so neither checkout's worktrees show in the canonical
-// checkout's status. Both use this one copy, because a copy of write discipline like this drifts
-// (see AGENTS.md). It imports node built-ins alone.
+// `/.flow-worktrees/` and `/.flow-scratch/` there, so a run's worktrees, the review worktrees
+// beside them and its scratch files never show in the canonical checkout's status. It is one
+// copy apart from the claim, because a copy of write discipline like this drifts (see AGENTS.md).
+// It imports node built-ins alone.
 import { closeSync, constants, fstatSync, openSync, readFileSync, writeSync } from 'node:fs'
 
 /**

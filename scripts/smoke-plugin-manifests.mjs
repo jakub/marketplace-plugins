@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Validate the Claude and Codex plugin manifests and every registered hook command path.
-// Versions and descriptions are derived from the marketplace manifest, not pinned here: the
-// invariant is that a plugin's Claude manifest, its Codex manifest when it has one, and its
-// marketplace entry all agree. The version is what both plugin managers name a cache directory
-// after; the description is what a human reads in a listing, and it forked once unwatched.
-// A release of a dual-harness plugin is those three edits plus flow's --flow-version pin, and
-// nothing else - the marketplace manifest carries no catalog version, because no software reads one.
+// Validate the Claude, Codex and Antigravity plugin manifests, every registered Claude and Codex
+// hook command path, and plugin hygiene (no test or fixture files and no blob over 512 KB under
+// plugins/). Versions and descriptions are derived from the marketplace manifest, not pinned
+// here: the invariant is that a plugin's Claude manifest, its Codex and Antigravity manifests
+// when it has them, and its marketplace entry all agree. The version is what a plugin manager
+// names a cache directory after; the description is what a human reads in a listing, and it
+// forked once unwatched. A release is those edits, which scripts/bump-version.mjs makes together,
+// and nothing else - the marketplace manifest carries no catalog version, because no software
+// reads one.
 
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
