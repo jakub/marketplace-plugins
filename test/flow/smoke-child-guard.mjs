@@ -45,8 +45,6 @@ let checks = 0
 const ok = (line) => { checks += 1; console.log(`  ok: ${line}`) }
 const section = (line) => console.log(`\n${line}`)
 
-// ------------------------------------------------------------------------------- the harness
-
 // The guard must exit 0 on every path. An answer is one JSON document on stdout, and an allow
 // prints nothing. `drop` names variables the child must not inherit.
 function guard(mode, host, input, { env: extra = {}, drop = [], nodeArgs = [], cwd } = {}) {
@@ -136,8 +134,6 @@ function repo(name, { marker = false, untracked = false, dropMarker = false } = 
   return dir
 }
 
-// ------------------------------------------------------------------------- the names per host
-
 const T3 = { claude: 'mcp__t3-code__', codex: 'mcp__t3_code__' }
 const T3_READS = ['read_issue', 'list_issues', 'pull_request_read', 'pull_request_list', 'read_pull_request_guide', 'ci_logs']
 const ALLOWED_MCP = {
@@ -205,8 +201,6 @@ const ACCEPTED_GAPS = [
 try {
   const managed = repo('managed', { marker: true })
   const plain = repo('plain')
-
-  // ----------------------------------------------------------------------------- child rules
 
   section('a delegated child is held, and the same call runs outside one')
   for (const host of HOSTS) {
@@ -316,8 +310,6 @@ try {
     silent(guard('pre', 'claude', spawn), 'no thread id')
     ok('a thread:delegated-task: id makes a child; a launched thread, a UI thread, an empty value, a value that only contains the prefix and no value do not')
   }
-
-  // -------------------------------------------------------------------------- the Codex bind
 
   section('a Codex session binds on the marker alone on line 1, behind at most one T3 banner')
   for (const [parent, payload] of Object.entries(PROMPTS)) {
@@ -438,8 +430,6 @@ try {
     ok('prompt is Codex\'s alone: `prompt claude` answers nothing, writes nothing and says so on stderr')
   }
 
-  // ---------------------------------------------------------------------------- parent rules
-
   section('a parent\'s delegate_task names its runtimeMode, its role and the marker')
   for (const host of HOSTS) {
     const tool = `${T3[host]}delegate_task`
@@ -484,8 +474,6 @@ try {
     ok(`${host}: delegate_task is denied without runtimeMode, with inherit, with full-access to any target but antigravity, with a role other than general, and without the marker alone on line 1, each reason saying what to pass; auto, a narrower mode and antigravity full-access with the marker run`)
   }
 
-  // ------------------------------------------------------------------------------ merge rule
-
   section('T3\'s pull_request_merge is denied in a managed repository, and the executor never is')
   {
     const dropped = repo('dropped', { marker: true, dropMarker: true })
@@ -528,8 +516,6 @@ try {
       ok(`${host}: the executor's own command line, in every form the land stage writes it, gets no answer outside a child in a managed repository, and a child is denied it`)
     }
   }
-
-  // ------------------------------------------------------------------------------- fast path
 
   section('a call that is no child\'s and neither of T3\'s two tools loads no policy')
   {
@@ -644,8 +630,6 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
     }
     ok('an unknown mode or host exits 0 with a stderr diagnostic and no answer')
   }
-
-  // ------------------------------------------------------------------------ the shell reader
 
   section('the shell reader, asked directly')
   {
@@ -763,8 +747,8 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
       ['gh api -i repos/o/r', 'gh api -X GET -i repos/o/r', 'gh api --paginate repos/o/r/pulls', 'gh api -H "Accept: x" repos/o/r'])
     ok('gh runs its read verbs, a GET gh api with its short flags apart, gh auth status as exactly those words, and gh --version; every other gh call is denied')
 
-    // Antigravity's names are the design's, not yet a live payload's; its adapter and its payload
-    // fixtures have their own smoke.
+    // The Antigravity table asked directly, its names no payload has shown yet included. agy-guard.mjs
+    // and the live agy payloads are smoke-agy.mjs's.
     const agy = (toolName, toolInput = {}) => policy.childCallProblem({ host: 'antigravity', toolName, toolInput })
     for (const name of ['invoke_subagent', 'define_subagent', 'manage_subagents', 'send_message', 'run_workflow', 'swarm', 'schedule', 'browser_subagent', 'browser_agent', 'browser_start_agent']) {
       assert.match(agy(name) ?? 'allowed', /\(no spawns\)/, name)

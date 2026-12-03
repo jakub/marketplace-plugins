@@ -63,15 +63,12 @@ const plain = repo('plain', { marker: false })
 const hookDir = join(tmp, 'plugin-dir')
 mkdirSync(hookDir)
 
-// ------------------------------------------------------------------------------- the harness
-
 const fixture = JSON.parse(readFileSync(join(HERE, 'fixtures', 'cp0', 'agy-pretooluse-cases.json'), 'utf8'))
 const CHILD_THREAD = 'thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007'
 const { toolCall: _call, ...BASE } = fixture.cases[0].payload
 assert.equal(BASE.hookEventName, 'PreToolUse')
 const call = (name, args, fields = {}) => ({ ...BASE, cwd: plain, workspacePaths: [plain], ...fields, toolCall: { id: 'call_1', name, args: { ...args, toolSummary: 'smoke' } } })
 
-// The guard exits 0 and prints one answer on every path.
 function guard(input, { thread, script = GUARD, cwd = hookDir, nodeArgs = [], extra = {} } = {}) {
   const childEnv = { ...env, ...extra }
   if (thread !== undefined) childEnv.T3CODE_THREAD_ID = thread

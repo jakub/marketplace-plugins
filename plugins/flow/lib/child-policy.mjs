@@ -33,15 +33,20 @@
 //                         is already running (Codex `write_stdin`, Antigravity `manage_task` with
 //                         Action `send_input`, and `send_command_input`).
 //
-// Tool names differ by host and are matched exactly, from HOSTS below. Claude's and Codex's were
-// read from live hook payloads (test/flow/fixtures/cp0/pretooluse-tool-names.json). Codex 0.173.0
-// hands its spawn to the hook as `collaborationspawn_agent` with an encrypted message, so a spawn
-// is matched by name and never by content. Antigravity's names are the design's, not yet read
-// from a payload.
+// Tool names differ by host and are matched exactly, from HOSTS below. Live hook payloads are in
+// test/flow/fixtures/cp0/: Claude's and Codex's in pretooluse-tool-names.json, and Antigravity's
+// run_command, invoke_subagent, ask_question and `mcp_t3-code_` names in
+// agy-pretooluse-cases.json. Codex 0.173.0 hands its spawn to the hook as
+// `collaborationspawn_agent` with an encrypted message, so a spawn is matched by name and never by
+// content. No payload has shown these yet, so each is a name its CLI ships and may be spelled
+// otherwise in a hook: Antigravity's define_subagent, manage_subagents, send_message,
+// run_workflow, swarm, schedule, browser_subagent, send_to_user, notify_user, its three resource
+// tools, call_mcp_tool, manage_task and send_command_input, and Codex's unprefixed multi-agent
+// tools and write_stdin.
 //
 // The hold is a guardrail for a confused or prompt-injected child, at the posture native seats
-// run under, not a sandbox. It reads tool names and the plain forms of a shell command, as The
-// shell below says. Raw network egress and a same-user process are out of its reach.
+// run under, not a sandbox. It reads tool names and the plain forms of a shell command, as the
+// shell rules below say. Raw network egress and a same-user process are out of its reach.
 
 import { CHILD_MARKER, t3Tool, t3ToolName, taskIsMarked } from './child-index.mjs'
 import { segments } from './hook-policy.mjs'
@@ -150,10 +155,8 @@ export function delegateTaskProblem(toolInput) {
   return null
 }
 
-// ----- the shell
-//
-// A guardrail, not a parser. Each rule reads hook-policy's segments(): every segment of the
-// command as its words, and a string a shell, eval or `env -S` runs (`bash -c '...'`) read again
+// The shell rules are a guardrail, not a parser. Each one reads hook-policy's segments(): every
+// segment of the command as its words, and a string that a shell, eval or `env -S` runs read again
 // as segments of its own. A quoted string or a heredoc body is one opaque placeholder inside its
 // word, so a quoted value keeps its place (`git -C "$WT" push` is still `-C`, a value, `push`) and
 // quoted text never reads as a command. A redirection goes with its target and leaves the word it
@@ -162,12 +165,12 @@ export function delegateTaskProblem(toolInput) {
 // KEYWORDS), a `case ... in` head, a case branch's `pattern)` and a group's `(` or `{`, with a
 // leading backslash stripped and a path reduced to its basename, followed through the WRAPPERS
 // below to the command they run, and for `find` into the command after -exec, -execdir, -ok or
-// -okdir. That catches the plain forms a child writes, `git push`, `env codex`, `(git push)`,
-// `if git push; then`, `bash -c "gh pr create"`. It does not catch a command word, subcommand or
-// flag that is quoted, escaped or expanded, a command run by `source`, a command substitution or a
+// -okdir. That catches the plain forms a child writes, `git push`, `env codex`, `(git push)`, `if
+// git push; then`, `bash -c "gh pr create"`. It does not catch a command word, subcommand or flag
+// that is quoted, escaped or expanded, a command run by `source`, a command substitution or a
 // command built at run time, a find command after the first `\;` of its -exec, or a command a
-// wrapper off the list runs. test/flow/smoke-child-guard.mjs asserts those forms stay allowed, so
-// a change to the gap is a deliberate one. Don't grow a shell lexer here.
+// wrapper off the list runs. test/flow/smoke-child-guard.mjs asserts those forms stay allowed, so a
+// change to the gap is a deliberate one. Don't grow a shell lexer here.
 //
 // A placeholder's text is read back for four values the plain form quotes, and nowhere else: a
 // VAR=value word (`env "X=1" codex`), `gh api`'s method (`-X "GET"`), the path of a script a
@@ -332,8 +335,6 @@ function gitSubcommandAt(args) {
   while (at < args.length && args[at].startsWith('-')) at += GIT_VALUED.has(args[at]) ? 2 : 1
   return at
 }
-
-// ----- gh
 
 const GH_GROUPS = new Set(['pr', 'issue', 'release', 'repo', 'run', 'workflow', 'label', 'gist'])
 const GH_READS = new Set(['view', 'list', 'status', 'diff', 'checks', 'search'])

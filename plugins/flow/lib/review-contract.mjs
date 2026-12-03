@@ -8,7 +8,8 @@
 export const BASIS = ['reproduced', 'code-path', 'grounded-unresolved']
 
 // Written in the subset Codex enforces for structured output: closed objects, every property
-// required. Like every schema a job carries, a reply is checked against it before success.
+// required. Nothing checks a reviewer's reply against it on its own: scripts/review-check.mjs
+// does, through RESULT_SCHEMA, when the orchestrator runs it on the result file.
 export const FINDINGS_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -77,7 +78,6 @@ function check(schema, value, at, errors) {
   }
 }
 
-/** Where the value breaks the schema, as `path: problem` lines; empty when it conforms. */
 export function validateAgainst(schema, value) {
   const errors = []
   check(schema, value, '$', errors)

@@ -84,7 +84,6 @@ const DESTRUCTIVE = [
 const CLEAN_FORCE = /\bgit\b[^;&|]*\bclean\b[^;&|]*\s-{1,2}[a-zA-Z]*f/
 const CLEAN_DRYRUN = /\bgit\b[^;&|]*\bclean\b[^;&|]*(?:\s-[a-zA-Z]*n\b|--dry-run)/
 
-/** Why the charter's git rules refuse this shell command, or null. The first rule broken wins. */
 export function gitProblem(cmd) {
   if (!/\bgit\b/.test(cmd)) return null
 
@@ -116,7 +115,6 @@ export function gitProblem(cmd) {
   return null
 }
 
-/** Why the no-backlog policy refuses this shell command, or null. */
 export function backlogProblem(cmd) {
   // Match the words `gh issue create`, not substrings of other commands. The words are read with
   // heredoc bodies and quoted strings removed: a commit message or a script body that names the
