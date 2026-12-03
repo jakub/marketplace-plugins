@@ -145,6 +145,8 @@ for (const [name, command] of [
   ['a path-qualified gh', '/usr/bin/gh pr merge 12'],
   ['the REST endpoint', 'gh api repos/jakub/x/pulls/12/merge -X PUT -f merge_method=squash'],
   ['a quoted REST path', 'gh api -X PUT "repos/jakub/x/pulls/12/merge"'],
+  ['the REST endpoint with GET and a field', 'gh api -X GET repos/jakub/x/pulls/12/merge -f merge_method=squash'],
+  ['the REST endpoint with PUT after a GET', 'gh api repos/jakub/x/pulls/12/merge -X GET -X PUT -f merge_method=squash'],
   ['the GraphQL mutation', `gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'`],
   ['the GraphQL mutation on a heredoc', "gh api graphql -F query=@- <<'Q'\nmutation { mergePullRequest(input: {}) { clientMutationId } }\nQ"],
   ['a merge after the executor', `node ${EXECUTOR} 12 ${SHA} && gh pr merge 12`],
@@ -236,6 +238,9 @@ for (const [name, command] of [
   ['a read with -R<repo> between pr and its verb', 'gh pr -Rjakub/x view 12'],
   ['a read of a branch named merge with -R<repo>', 'gh pr -Rjakub/x view merge'],
   ['the executor as the inline value of env -S', `env -Snode ${EXECUTOR} 12 ${SHA}`],
+  ['a GET of the merge-status endpoint with -X', 'gh api -X GET repos/jakub/x/pulls/12/merge'],
+  ['a GET of the merge-status endpoint with --method', 'gh api --method GET repos/jakub/x/pulls/12/merge'],
+  ['a GET of the merge-status endpoint with --method=', 'gh api repos/jakub/x/pulls/12/merge --method=get'],
 ]) answers('pass', command, name)
 
 console.log('\nin a repo without a committed marker, flow gates no merges')

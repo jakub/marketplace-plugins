@@ -204,6 +204,7 @@ const REPO_FLAG = String.raw`(?:-R\S+|--repo=\S*|(?:-R|--repo)(?:\s+[^-\s]\S*)?)
 const PR_MERGE = new RegExp(`${GH}pr\\s+(?:${REPO_FLAG})*merge(?=[\\s)]|$)`)
 const GH_API = new RegExp(`${GH}api(?:\\s|$)`)
 const REST_MERGE = /\/merges?\b/
+const EXPLICIT_GET = /(?:^|\s)(?:-X\s*|--method[=\s]\s*)['"]?GET['"]?(?=\s|\)|$)(?![\s\S]*(?:^|\s)(?:-f|-F|--field|--raw-field|--input)(?:[=\s]|$))/i
 const GRAPHQL_MERGE = /\bmergePullRequest\b/
 const REPO_VALUE = /(?:^|\s)(?:-R=?|--repo=|(?:-R|--repo)\s+)([^\s)]+)/g
 const MERGE_VALUED = new Set(['-R', '--repo', '-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit'])
@@ -237,7 +238,7 @@ function mergeShapes(command) {
       if (selected !== undefined) targets.push(selected)
     }
     if (!GH_API.test(bare)) continue
-    if (REST_MERGE.test(open)) found.add('it calls a GitHub merge endpoint through `gh api`')
+    if (REST_MERGE.test(open) && !EXPLICIT_GET.test(open)) found.add('it calls a GitHub merge endpoint through `gh api`')
     if (GRAPHQL_MERGE.test(open)) found.add('it sends a mergePullRequest GraphQL mutation')
   }
   return { shapes: [...found], targets }
