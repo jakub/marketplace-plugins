@@ -1,4 +1,4 @@
 interface:
   display_name: "Delegate"
-  short_description: "Operating manual for cross-family delegation through the flow_delegate MCP tools"
-  default_prompt: "Use $flow:delegate to get the other model family's take on this."
+  short_description: "Run a cross-family child in T3 Code via delegate_task"
+  default_prompt: "Use $flow:delegate to get another model family's take on this."
