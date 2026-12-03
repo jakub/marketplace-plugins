@@ -12,6 +12,8 @@ node ~/.codex/plugins/cache/jakub/flow/<version>/scripts/codex-trust.mjs
 
 # Antigravity (agy): install from a committed ref of this checkout
 node plugins/flow/scripts/install-agy.mjs --ref <sha>
+# T3 runs agy with a private home: add --plugins-json <T3 home>/config/plugins.json,
+# or link that path to ~/.gemini/config/plugins.json
 ```
 
 ## Plugins
@@ -68,7 +70,7 @@ Two supporting skills sit outside the pipeline:
 |---|---|
 | `plugins/flow/charter/charter.md` | The engineering charter. |
 | `plugins/flow/skills/{prep,issue,babysit,land}/` | One `SKILL.md` per stage, and the invocation on all hosts. |
-| `plugins/flow/skills/chain/` | `chain`, which runs several issues through the stages: independent ones at once, and each dependent after its parents land. |
+| `plugins/flow/skills/chain/` | `chain`, which runs several issues through the stages in T3 Code: independent ones at once, and each dependent after its parents land. |
 | `plugins/flow/claude/agents/` | Claude-only native seats: `implementer` (writes, cannot spawn) and `reader` (reads and runs commands, no edit tools). The orchestrator picks the model at spawn. |
 | `plugins/flow/scripts/` | The executors (`issue-claim`, `land-merge`, `lint-actions`, `codex-trust`, `install-agy`, `evidence-push`) and helpers (`review-check`, `chain-ledger`, `markup`, `tree-snapshot`). |
 | `plugins/flow/hooks/`, `plugins/flow/hooks.json` | Charter injection, plus the no-backlog, git, publication, merge, protected-file, child, and parent guards across Claude (`hooks/claude.json`), Codex (`hooks/codex.json`), and Antigravity (root `hooks.json`). |
