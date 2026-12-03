@@ -164,7 +164,7 @@ const WRAPPERS = new Map(Object.entries({
   sudo: ['-u', '--user', '-g', '--group', '-U', '--other-user', '-C', '--close-from', '-D', '--chdir', '-p', '--prompt', '-r', '--role', '-t', '--type', '-T', '--command-timeout', '-R', '--chroot', '--host'],
   time: ['-f', '--format', '-o', '--output'], stdbuf: ['-i', '--input', '-o', '--output', '-e', '--error'],
   npx: RUNNER, bunx: RUNNER, pnpx: RUNNER, sh: SHELL, bash: SHELL, zsh: SHELL,
-  watch: ['-n', '--interval'], eval: [],
+  watch: ['-n', '--interval'], eval: [], setsid: [], coproc: [],
 }))
 // Reserved words that stand before a command, skipped as a wrapper is. A group's `(` or `{`, stuck
 // to the word or standing apart, is skipped the same way, and a `)` closing the segment is dropped.
@@ -195,7 +195,7 @@ function shellProblem(command) {
 }
 
 /** Every segment of a shell command as its words, quoted text blanked and redirections dropped. */
-export const segmentWords = (command) => segments(command.replace(AMPERSAND_REDIRECT, '>')).map(({ bare }) => argvOf(bare.split(/\\?\s+/).filter(Boolean)))
+const segmentWords = (command) => segments(command.replace(AMPERSAND_REDIRECT, '>')).map(({ bare }) => argvOf(bare.split(/\\?\s+/).filter(Boolean)))
 
 // A segment's words without its redirections: a word holding `<` or `>` is one (quoted text is
 // blanked, so neither can be inside one), and an operator standing alone takes its target with it.
@@ -209,7 +209,7 @@ function argvOf(words) {
 }
 
 /** Every command a segment's words run, as {name, args}: its command word, and for `find` each command after an -exec. */
-export function commandsOf(words) {
+function commandsOf(words) {
   const found = commandOf(words)
   if (!found) return []
   const runs = [found]
@@ -248,7 +248,7 @@ function commandOf(words) {
 }
 
 /** Where git's subcommand sits in the words after `git`: past its own options and the separate values some take. */
-export function gitSubcommandAt(args) {
+function gitSubcommandAt(args) {
   let at = 0
   while (at < args.length && args[at].startsWith('-')) at += GIT_VALUED.has(args[at]) ? 2 : 1
   return at
@@ -263,7 +263,7 @@ const GH_SEARCHES = new Set(['code', 'commits', 'issues', 'prs', 'repos'])
 const GH_DENIED = (what) => `flow child (gh reads only): \`gh ${what}\` is not one of the gh reads a delegated child runs, and a child changes nothing on GitHub. The reads are gh pr, issue, release, repo, run, workflow, label or gist with view, list, status, diff, checks or search; gh search; gh api as a GET; gh auth status; gh --version. Put anything else in your report for the parent.`
 
 /** Why a gh call with these words after `gh` is more than a read, or null. */
-export function ghProblem(args) {
+function ghProblem(args) {
   if (args.length === 1 && args[0] === '--version') return null
   const verbAfter = (from) => {
     let at = from

@@ -184,7 +184,7 @@ const SHELL_ALLOWED = [
 // source from stdin, a command substitution, a Bash write anywhere, and a wrapper off the list.
 const ACCEPTED_GAPS = [
   "'git' push origin HEAD", 'g\\it push', "$'\\x67\\x69\\x74' push", '/usr/bin/g[i]t push', '{g..g}it push',
-  "source /dev/stdin <<< 'git push'", 'echo "$(git push)"', 'printf x > /outside/file', 'setsid git push',
+  "source /dev/stdin <<< 'git push'", 'echo "$(git push)"', 'printf x > /outside/file',
 ]
 
 try {
@@ -613,7 +613,7 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
     reads([
       ['(git push origin HEAD)', PUSH], ['( git push )', PUSH], ['{ git push; }', PUSH], ['if git push; then :; fi', PUSH], ['while codex exec x; do :; done', MODEL],
       ['until git push; do :; done', PUSH], ['if :; then git push; else :; fi', PUSH], ['if :; then :; else git push; fi', PUSH], ['if :; then :; elif git push; then :; fi', PUSH],
-      ['for x in a; do git push; done', PUSH], ['! git push', PUSH], ['watch git push', PUSH], ['watch -n 5 git push', PUSH], ['eval git push', PUSH],
+      ['for x in a; do git push; done', PUSH], ['! git push', PUSH], ['watch git push', PUSH], ['watch -n 5 git push', PUSH], ['eval git push', PUSH], ['setsid git push', PUSH], ['setsid -f git push', PUSH], ['coproc git push', PUSH],
       ['find . -exec git push \\;', PUSH], ['find . -execdir codex exec x +', MODEL], ['find . -ok git push \\;', PUSH], ['find . -okdir git push {} +', PUSH],
       ['find . -exec env git push \\;', PUSH], ['nice find . -exec git push \\;', PUSH],
     ], [
