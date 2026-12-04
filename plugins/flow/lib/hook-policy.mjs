@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { absolutePathEnv, resolveBin } from './gh-exec.mjs'
+import { parseRemote } from './remote-identity.mjs'
 
 const SECRET = /(^|\/)\.env(\.[A-Za-z0-9_-]+)*$/
 const SECRET_EXEMPT = /\.(example|sample|template|dist|defaults?)$/
@@ -58,11 +59,11 @@ export function protectedFileReason(file) {
 // a gripe), so each one is masked before a rule reads the command.
 //
 // The exception is text a shell will run. In a segment that hands a string to `sh -c` (or bash,
-// zsh, ksh, dash), to `eval`, or a heredoc to a shell's stdin, every literal is read again as a
-// command of its own, with its own prose masked the same way, so `bash -lc 'gh pr merge 12'`
-// merges and `bash -c "git commit -m 'about npm publish'"` still publishes nothing. A literal
-// that is only an argument beside such a string is read as a command too; that over-match costs
-// one rephrase. A shell fed through a pipe is not followed.
+// zsh, ksh, dash), to `eval`, to `env -S`, or a heredoc to a shell's stdin, every literal is read
+// again as a command of its own, with its own prose masked the same way, so
+// `bash -lc 'gh pr merge 12'` merges and `bash -c "git commit -m 'about npm publish'"` still
+// publishes nothing. A literal that is only an argument beside such a string is read as a command
+// too; that over-match costs one rephrase. A shell fed through a pipe is not followed.
 //
 // A heredoc's body is the lines after its opener, so the rest of the opener line stays live:
 // `cat <<'G' && git push --force` still pushes. A backslash-newline is one command, and only an
@@ -75,9 +76,28 @@ const FD_REDIRECT = /\d*>&\d*|&>>?/g
 const SEPARATOR = /&&|\|\||[;&|\n]/
 const PLACEHOLDER = /\0(\d+)\0/g
 // Read on a segment whose literals are still placeholders: a shell given -c (alone or in a flag
-// cluster, after any options), a shell whose next word is a literal (a heredoc on its stdin), or
-// eval.
-const RUNS_TEXT = /(?:^|\s)(?:\S*\/)?(?:sh|bash|zsh|ksh|dash)(?:\s+--?[A-Za-z][\w-]*)*?(?:\s+-[A-Za-z]*c[A-Za-z]*(?:\s|$)|\s*\0)|(?:^|\s)eval(?:\s|$)/
+// cluster, after any options), a shell whose next word is a literal (a heredoc on its stdin),
+// eval, or env given -S or --split-string with a literal, after its other options. An option may
+// take a value (a shell's `-o errexit`, `+o posix`, `-O extglob`, `-euo pipefail`; env's `-u NAME`,
+// `-C dir`). A value never starts with `-`, so a run of options reads one way only and a long run
+// of them cannot make the match backtrack. START is where a command word stands: at the head of
+// the segment, after a space, or right after a subshell's `(`, as in `(bash -c "gh pr merge 12")`.
+//
+// env also takes the string it splits unquoted and attached, as `env -Sgit push` or
+// `env --split-string=git push`: the value is the command's first word and the rest of the line
+// follows it. ENV_INLINE finds that value, and segments() sets it apart from its option, so every
+// rule reads `env -S git push`, and does so again for a value that is itself such an env. Only
+// -i, -0 and -v cluster ahead of the S, because the text attached to -u or -C is that option's own
+// value: `env -uSSH_AUTH_SOCK git push` unsets a name.
+const START = String.raw`(?:^|[\s(])`
+const SHELL_OPTION = String.raw`\s+(?:[-+][A-Za-z]*[oO]\s+[A-Za-z][\w-]*|[-+]-?[A-Za-z][\w-]*)`
+const ENV_OPTION = String.raw`\s+(?:(?:-[uC]|--unset|--chdir)\s+[^-\s]\S*|-\S*)`
+const RUNS_TEXT = new RegExp([
+  String.raw`${START}(?:\S*\/)?(?:sh|bash|zsh|ksh|dash)(?:${SHELL_OPTION})*?(?:\s+-[A-Za-z]*c[A-Za-z]*(?:\s|$)|\s*\0)`,
+  String.raw`${START}eval(?:\s|$)`,
+  String.raw`${START}(?:\S*\/)?env(?:${ENV_OPTION})*?\s+(?:-[A-Za-z]*S|--split-string=?)\s*\0`,
+].join('|'))
+const ENV_INLINE = new RegExp(String.raw`(${START}(?:\S*\/)?env(?:${ENV_OPTION})*?\s+(?:-[i0v]*S|--split-string=))(?=[^\s\0])`)
 const NESTING = 4
 
 // Every literal becomes a numbered placeholder, so the bare and the open reading of a command
@@ -94,14 +114,20 @@ function mask(command) {
   return { text, literals }
 }
 
-// Each shell segment twice: `bare` with literals blanked, `open` with their text restored. A
-// segment that runs its literals as commands is followed by their segments, read the same way.
+// Each shell segment three ways: `bare` with literals blanked, `open` with their text restored,
+// and `held` with each literal still one placeholder inside its word, for a reader that counts
+// words; unquote() gives such a word its text back. A segment that runs its literals as commands
+// is followed by their segments, read the same way.
 export function segments(command, depth = 0) {
   const { text, literals } = mask(command)
-  return text.split(SEPARATOR).flatMap((segment) => {
+  return text.split(SEPARATOR).flatMap((part) => {
+    let segment = part
+    for (let pass = 0; pass < NESTING && ENV_INLINE.test(segment); pass++) segment = segment.replace(ENV_INLINE, '$1 ')
     const own = {
       bare: segment.replace(PLACEHOLDER, ' '),
       open: segment.replace(PLACEHOLDER, (_m, i) => ` ${literals[i]} `),
+      held: segment,
+      unquote: (word) => word.replace(PLACEHOLDER, (_m, i) => literals[i]),
     }
     if (depth >= NESTING || !RUNS_TEXT.test(segment)) return [own]
     return [own, ...[...segment.matchAll(PLACEHOLDER)].flatMap(([, i]) => segments(literals[i], depth + 1))]
@@ -124,7 +150,7 @@ const REGISTRIES = [
   [/\bgem\s+push\b/, 'RubyGems', 'a yanked gem keeps its version number forever'],
   [/\b(?:twine\s+upload|poetry\s+publish|uv\s+publish)\b/, 'PyPI', 'PyPI will not let you reuse a version number, even after deletion'],
 ]
-const DRY_RUN = /(?:^|\s)--dry-run(?=\s|$)/
+const DRY_RUN = /(?:^|\s)--dry-run(?=[\s)]|$)/
 
 /** Why this command needs a human before it runs, or null when it publishes nothing. */
 export function publishReason(command) {
@@ -152,23 +178,74 @@ export function publishReason(command) {
 // number, a SHA and any `--accept-flake <check>:<test>` values, so it has none: a check name with
 // a space in it is quoted, and the bare reading blanks quoted text. The REST path and the GraphQL
 // mutation are nearly always quoted, so those two read the segment's open text once its bare text
-// is a `gh api` call.
-const GH = String.raw`(?:^|\s)(?:\S*/)?gh\s+(?:\S+\s+)*?`
-const PR_MERGE = new RegExp(`${GH}pr\\s+merge(?:\\s|$)`)
+// is a `gh api` call. gh takes -R or --repo anywhere, with its value apart, after `=` or attached
+// (`-Ro/r`), so `gh pr -R o/r merge` and `gh pr -Ro/r merge` are merges too; a quoted value is
+// blank in the bare text, so the value is optional there.
+//
+// T3 gives an agent its own merge, the pull_request_merge tool, which no shell rule sees. The
+// adapter that reads tool names asks mergeToolDenialFor about that call, and the answer is the
+// same denial.
+//
+// The marker is read from the session's directory, so a merge that names another repository would
+// be judged by the wrong checkout: `gh pr merge -R o/r` from an unmanaged directory merges in a
+// managed o/r. A merge that names its repository is therefore denied unless the name is the
+// origin of the session's directory, owner and repository compared without case, and a host too
+// when the name carries one. A directory with no origin that reads as a repository cannot vouch
+// for any name. The names read are T3's `repository` argument, the value of -R or --repo on a
+// `gh pr merge`, a literal `GH_REPO=<value>` word ahead of that gh in its own segment, bare or
+// behind `env`, and a pull request URL that is its selector: the first word after `merge` that
+// is no option and no value of an option in MERGE_VALUED. A URL in a --body or a --subject is
+// prose, and names nothing. A `)` that closes a subshell ends a name, as in the charter's
+// `(cd $WT && gh pr merge 12 -R o/r)`. Not read: a GH_REPO the environment already holds or an
+// earlier command exports, which no merge command shows, and the path of a `gh api` call, where
+// a GET is a read.
+const GH = String.raw`${START}(?:\S*/)?gh\s+(?:\S+\s+)*?`
+const REPO_FLAG = String.raw`(?:-R\S+|--repo=\S*|(?:-R|--repo)(?:\s+[^-\s]\S*)?)\s+`
+const PR_MERGE = new RegExp(`${GH}pr\\s+(?:${REPO_FLAG})*merge(?=[\\s)]|$)`)
 const GH_API = new RegExp(`${GH}api(?:\\s|$)`)
 const REST_MERGE = /\/merges?\b/
+const EXPLICIT_GET = /(?:^|\s)(?:-X\s*|--method[=\s]\s*)['"]?GET['"]?(?=\s|\)|$)(?![\s\S]*(?:^|\s)(?:-f|-F|--field|--raw-field|--input)(?:[=\s]|$))/i
 const GRAPHQL_MERGE = /\bmergePullRequest\b/
+const REPO_VALUE = /(?:^|\s)(?:-R=?|--repo=|(?:-R|--repo)\s+)([^\s)]+)/g
+const MERGE_VALUED = new Set(['-R', '--repo', '-b', '--body', '-F', '--body-file', '-t', '--subject', '-A', '--author-email', '--match-head-commit'])
+const PR_URL = /^https?:\/\/([^/\s]+\/[^/\s]+\/[^/\s]+)\/pull\/\d+/
+const GH_REPO_WORD = /^GH_REPO=(.+)$/s
+
+function prefixRepositories(held, unquote) {
+  const words = held.slice(0, PR_MERGE.exec(held)?.index).split(/[\s(]+/).filter(Boolean).map(unquote)
+  return words.map((word) => GH_REPO_WORD.exec(word)?.[1]).filter((value) => value !== undefined)
+}
+
+function selectorRepository(held, unquote) {
+  const merge = PR_MERGE.exec(held)
+  const words = merge === null ? [] : held.slice(merge.index + merge[0].length).split(/\s+/).filter(Boolean).map(unquote)
+  for (let at = 0; at < words.length; at++) {
+    if (MERGE_VALUED.has(words[at])) at++
+    else if (!words[at].startsWith('-')) return PR_URL.exec(words[at])?.[1]
+  }
+  return undefined
+}
 
 function mergeShapes(command) {
   const found = new Set()
-  for (const { bare, open } of segments(command)) {
-    if (PR_MERGE.test(bare)) found.add('it runs `gh pr merge`')
+  const targets = []
+  for (const { bare, open, held, unquote } of segments(command)) {
+    if (PR_MERGE.test(bare)) {
+      found.add('it runs `gh pr merge`')
+      for (const [, value] of held.matchAll(REPO_VALUE)) targets.push(unquote(value))
+      targets.push(...prefixRepositories(held, unquote))
+      const selected = selectorRepository(held, unquote)
+      if (selected !== undefined) targets.push(selected)
+    }
     if (!GH_API.test(bare)) continue
-    if (REST_MERGE.test(open)) found.add('it calls a GitHub merge endpoint through `gh api`')
+    if (REST_MERGE.test(open) && !EXPLICIT_GET.test(open)) found.add('it calls a GitHub merge endpoint through `gh api`')
     if (GRAPHQL_MERGE.test(open)) found.add('it sends a mergePullRequest GraphQL mutation')
   }
-  return [...found]
+  return { shapes: [...found], targets }
 }
+
+/** Whether mergeDenialFor would ask about this command's repository. An adapter with no directory to ask about uses it. */
+export const looksLikeMerge = (command) => mergeShapes(command).shapes.length > 0
 
 const EXECUTOR = join(dirname(dirname(fileURLToPath(import.meta.url))), 'scripts', 'land-merge.mjs')
 
@@ -193,6 +270,54 @@ function isManagedRepo(cwd) {
   }
 }
 
+const sessionDir = (cwd) => (typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd())
+
+// The origin of a directory as {host, owner, repo}, or null when git, the remote or its URL does
+// not read. Read with the git and the PATH isManagedRepo uses, for the same reason.
+function originOf(cwd) {
+  const env = absolutePathEnv(process.env)
+  const git = resolveBin('git', env)
+  if (!git) return null
+  try {
+    const shape = parseRemote(execFileSync(git, ['-C', cwd, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 2000, env, stdio: ['ignore', 'pipe', 'ignore'] }))
+    return shape.problem === undefined ? shape : null
+  } catch {
+    return null
+  }
+}
+
+// A merge target as written, `[host/]owner/repo` with an optional scheme and `.git`, against an origin.
+function namesOrigin(target, origin) {
+  if (origin === null || typeof target !== 'string') return false
+  const parts = target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\.git$/, '').toLowerCase().split('/')
+  if (parts.length < 2 || parts.length > 3) return false
+  const [repo, owner, host = origin.host.toLowerCase()] = parts.reverse()
+  return repo === origin.repo.toLowerCase() && owner === origin.owner.toLowerCase() && host === origin.host.toLowerCase()
+}
+
+function elsewhereDenial(targets, cwd) {
+  if (targets.length === 0) return null
+  const origin = originOf(cwd)
+  const away = targets.find((target) => !namesOrigin(target, origin))
+  if (away === undefined) return null
+  const named = typeof away === 'string' ? `the repository ${JSON.stringify(away.slice(0, 120))}` : 'a repository that cannot be read'
+  const here = origin === null ? 'this session\'s directory has no origin remote that reads as a repository' : `this session's directory is a checkout of ${origin.owner}/${origin.repo}`
+  return `flow: this merge names ${named}, and ${here}. flow reads a repository's .flow/managed marker from that repository's own checkout, ` +
+    'so it can only check a merge from there. Run the merge from a session in a checkout of the repository it names.'
+}
+
+const managedMergeDenial = (shapes) =>
+  `flow: this looks like a pull request merge (${shapes.join('; ')}), and this repository opts into flow's ` +
+    'merge guardrail with a committed .flow/managed file. Merges here run through the executor: ' +
+    `\`node "${EXECUTOR}" <pr-number> <expected-head-sha> [--reviewed <sha>] [--accept-flake <check>:<test>]...\`, with the full ` +
+    '40-character head SHA you read from `gh pr view`. It derives the repository from origin and runs the land ' +
+    'gates itself. It refuses a pull request that is not open, is a draft, has moved off that head, is not based on ' +
+    'the default branch or is behind it, or has auto-merge or a merge queue armed. It also refuses one with a ' +
+    'pending, failed or unknown check that the base branch\'s known flakes do not excuse, with an unresolved ' +
+    'review thread, or with a patch other than the one at the --reviewed head. It merges with ' +
+    '--match-head-commit and confirms by re-reading the pull request. Run it when ' +
+    'the human has asked to land this pull request, and act on each stop it reports.'
+
 /**
  * The reason this command must not run as written, or null. One decision, both hosts.
  *
@@ -203,18 +328,22 @@ function isManagedRepo(cwd) {
  */
 export function mergeDenialFor({ command, cwd }) {
   if (typeof command !== 'string') return null
-  const shapes = mergeShapes(command)
+  const { shapes, targets } = mergeShapes(command)
   if (shapes.length === 0) return null
-  if (!isManagedRepo(typeof cwd === 'string' && cwd !== '' ? cwd : process.cwd())) return null
+  const dir = sessionDir(cwd)
+  return elsewhereDenial(targets, dir) ?? (isManagedRepo(dir) ? managedMergeDenial(shapes) : null)
+}
 
-  return `flow: this looks like a pull request merge (${shapes.join('; ')}), and this repository opts into flow's ` +
-    'merge guardrail with a committed .flow/managed file. Merges here run through the executor: ' +
-    `\`node "${EXECUTOR}" <pr-number> <expected-head-sha> [--reviewed <sha>] [--accept-flake <check>:<test>]...\`, with the full ` +
-    '40-character head SHA you read from `gh pr view`. It derives the repository from origin and runs the land ' +
-    'gates itself. It refuses a pull request that is not open, is a draft, has moved off that head, is not based on ' +
-    'the default branch or is behind it, or has auto-merge or a merge queue armed. It also refuses one with a ' +
-    'pending, failed or unknown check that the base branch\'s known flakes do not excuse, with an unresolved ' +
-    'review thread, or with a patch other than the one at the --reviewed head. It merges with ' +
-    '--match-head-commit and confirms by re-reading the pull request. Run it when ' +
-    'the human has asked to land this pull request, and act on each stop it reports.'
+/**
+ * The reason a call to T3's pull_request_merge tool must not run, or null. The caller has already
+ * read the tool's name; `cwd` is the session's directory as the hook reported it, and
+ * `repository` is the call's own argument of that name.
+ *
+ * @param {{ cwd?: unknown, repository?: unknown }} call
+ * @returns {string | null}
+ */
+export function mergeToolDenialFor({ cwd, repository }) {
+  const dir = sessionDir(cwd)
+  const named = repository === undefined || repository === null || repository === '' ? [] : [repository]
+  return elsewhereDenial(named, dir) ?? (isManagedRepo(dir) ? managedMergeDenial(['it calls T3\'s `pull_request_merge` tool']) : null)
 }

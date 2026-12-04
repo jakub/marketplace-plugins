@@ -1,5 +1,5 @@
 {
-  "description": "flow for Codex: charter injection at session and subagent start, plus no-backlog, git, publish, protected-file and T3 seat guards.",
+  "description": "flow for Codex: charter injection at session and subagent start, plus no-backlog, git, publish, protected-file and child guards.",
   "hooks": {
     "SessionStart": [
       {
@@ -9,15 +9,6 @@
             "command": "node \"${PLUGIN_ROOT}/hooks/scripts/inject-charter.mjs\" session codex",
             "timeout": 5,
             "additionalContextLimit": 8000
-          }
-        ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/scripts/install-delegate.mjs\" install",
-            "timeout": 10
           }
         ]
       }
@@ -70,7 +61,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/seat-guard.mjs\" pre codex",
+            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/child-guard.mjs\" pre codex",
             "timeout": 10
           }
         ]
@@ -81,20 +72,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/seat-guard.mjs\" prompt codex",
+            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/child-guard.mjs\" prompt codex",
             "timeout": 10,
             "additionalContextLimit": 6000
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${PLUGIN_ROOT}/hooks/scripts/seat-guard.mjs\" stop codex",
-            "timeout": 30
           }
         ]
       }

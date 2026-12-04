@@ -20,8 +20,6 @@ import { fileURLToPath } from 'node:url'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const TIMEOUT_MS = 600_000
 const SLOW_FIRST = new Set([
-  'test/flow/smoke-delegate.mjs',
-  'test/flow/smoke-seat.mjs',
   'test/plans/smoke-plans.mjs',
 ])
 

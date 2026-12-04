@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Charter delivery, through the real hook script and the real hook registrations: the session
-// gets the whole charter under one hook's cap or a refusal with no tag, every seat gets the same
-// seat half, Claude skips Explore and fork, and a broken charter never fails a hook.
+// gets the whole charter under one hook's cap or a refusal with no tag, a delegated T3 child's
+// session gets the seat half on Claude and Antigravity, every seat gets the same seat half, Claude
+// skips Explore and fork, and a broken charter never fails a hook.
 // Run: node test/flow/smoke-charter.mjs
 
 import assert from 'node:assert/strict'
@@ -11,6 +12,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SEAT_MARKER, seatPayload } from '../../plugins/flow/lib/charter-payload.mjs'
+
+// This suite runs inside delegated T3 children, whose environment names a child thread, and every
+// session hook spawned below would then deliver the seat half. A case that wants the role sets it.
+delete process.env.T3CODE_THREAD_ID
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'plugins', 'flow')
 const CAP = 9_500
@@ -41,6 +46,13 @@ const agyMessageOf = (stdout) => {
 try {
   assert.equal(charter.split('\n').filter((line) => line.trimEnd() === SEAT_MARKER).length, 1)
   ok('the charter carries exactly one seat marker')
+
+  const GEMINI_LINE = '* Gemini has a broken `auto` permissions mode. Always spawn it Full Access instead.'
+  assert.ok(charter.split('\n').map((line) => line.trimEnd()).includes(GEMINI_LINE), 'the charter lost the verbatim Gemini permissions line')
+  const DELETED_TOOLS = [['flow', '_delegate'], ['delegate', '_to_'], ['delegation', '_'], ['seat', '.mjs'], ['seat', '-guard']].map((parts) => parts.join(''))
+  const namedDeleted = DELETED_TOOLS.filter((name) => charter.includes(name))
+  assert.deepEqual(namedDeleted, [], `the charter still names deleted tools: ${namedDeleted.join(', ')}`)
+  ok('the charter keeps the verbatim Gemini permissions line and names no deleted tool')
 
   // The issue's routing lines. Each routing check reports why a text fails, so the controls below
   // can prove that reverting either line, or the whole file to its pre-plans form, is caught.
@@ -93,7 +105,60 @@ try {
     ok(`an antigravity session gets the whole charter in injectSteps, ${text.length} characters, under ${CAP}`)
   }
 
-  for (const [file, variable, host] of [['hooks.json', 'CLAUDE_PLUGIN_ROOT', 'claude'], ['codex.json', 'PLUGIN_ROOT', 'codex']]) {
+  {
+    const input = JSON.stringify({ hookEventName: 'SessionStart', lastUserInput: 'x'.repeat(4 * 1024 * 1024) })
+    for (const host of ['claude', 'codex', 'antigravity']) {
+      const run = inject(['session', host], { input })
+      assert.equal(run.error, undefined, `inject-charter session ${host} exited with its stdin unread: ${run.error?.code}`)
+      assert.equal(host === 'antigravity' ? agyMessageOf(run.stdout) : run.stdout, charter, `the ${host} session payload changed with a large event on stdin`)
+    }
+    const missing = inject(['session', 'antigravity'], { input, env: { PLUGIN_ROOT: join(scratch, 'missing') } })
+    assert.equal(missing.error, undefined, `a session hook with no charter exited with its stdin unread: ${missing.error?.code}`)
+    assert.equal(inject(['subagent', 'antigravity'], { input }).error, undefined)
+    ok('a session hook reads its whole stdin before it answers, so a 4 MB first prompt on the event never breaks the host\'s pipe')
+  }
+
+  // The role split. T3 sets T3CODE_THREAD_ID per spawned process, and Codex hooks never see it.
+  {
+    const seatHalf = seatPayload(charter)
+    const roots = { CLAUDE_PLUGIN_ROOT: ROOT, PLUGIN_ROOT: ROOT }
+    const session = (host, thread, env = roots) => {
+      const { stdout, stderr } = inject(['session', host], { env: thread === undefined ? env : { ...env, T3CODE_THREAD_ID: thread } })
+      return { text: host === 'antigravity' && stdout !== '' ? agyMessageOf(stdout) : stdout, stderr }
+    }
+    const CHILD = 'thread:delegated-task:command%3Amcp%3A00000000-0000-4000-8000-000000000006%3Adelegate-task%3A00000000-0000-4000-8000-000000000007'
+    const ORCHESTRATORS = {
+      'a launched thread': 'mcp:launch:0123456789abcdef',
+      'a launched thread named by a UUID': 'mcp:00000000-0000-4000-8000-000000000004',
+      'a UI thread': '00000000-0000-4000-8000-000000000002',
+      'no thread id': undefined,
+      'an empty thread id': '',
+      'a thread id that only contains the child prefix': `mcp:${CHILD}`,
+    }
+    for (const host of ['claude', 'antigravity']) {
+      const child = session(host, CHILD).text
+      assert.equal(child, seatHalf, `a delegated ${host} child's session did not get seatPayload() verbatim`)
+      assert.ok(child.startsWith('<flow-charter scope="seat">') && !child.includes('## Orchestration') && child.includes('## Seat Contract'))
+      for (const [what, thread] of Object.entries(ORCHESTRATORS)) {
+        assert.equal(session(host, thread).text, charter, `${what} on ${host} did not get the whole charter`)
+      }
+      ok(`on ${host}, a thread:delegated-task: session gets the seat half, and a launched thread, a UI thread and a session with no thread id get the whole charter`)
+    }
+    for (const [what, thread] of Object.entries({ 'a delegated child': CHILD, ...ORCHESTRATORS })) {
+      assert.equal(session('codex', thread).text, charter, `${what} on codex did not get the whole charter`)
+    }
+    ok('on codex, every session gets the whole charter, whatever T3CODE_THREAD_ID says')
+
+    const twoMarkers = rootWith('child-two-markers', charter.replace(SEAT_MARKER, `${SEAT_MARKER}\n${SEAT_MARKER}`))
+    for (const host of ['claude', 'antigravity']) {
+      const broken = session(host, CHILD, { CLAUDE_PLUGIN_ROOT: twoMarkers, PLUGIN_ROOT: twoMarkers })
+      assert.equal(broken.text, '', `a delegated ${host} child got a payload from a charter with two markers`)
+      assert.match(broken.stderr, /exactly one seat-rules marker/)
+    }
+    ok('a delegated child\'s session with a broken charter exits 0 with empty stdout and a stderr diagnostic')
+  }
+
+  for (const [file, variable, host] of [['claude.json', 'CLAUDE_PLUGIN_ROOT', 'claude'], ['codex.json', 'PLUGIN_ROOT', 'codex']]) {
     const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', file), 'utf8'))
     const commands = (event) => (hooks[event] ?? []).flatMap((group) => group.hooks.map((hook) => hook.command))
       .filter((command) => command.includes('inject-charter.mjs'))
@@ -103,58 +168,40 @@ try {
   }
 
   // Codex keys a hook's trust by its position and hashes its command string, so a group inserted
-  // ahead of these, or an edited command, silently untrusts a hook a human already trusted. This
-  // table is literal, copied from hooks/codex.json before the seat guard was added, and is never
-  // regenerated from the file: a new group goes after these, never between them.
+  // ahead of these, or an edited command, silently untrusts a hook a human already trusted. The
+  // first six entries are literal, copied from hooks/codex.json before the child guard replaced the
+  // seat guard, and are never regenerated from the file: a new group goes after these, never between them.
   const CODEX_TRUSTED = {
     'PreToolUse:0:0': 'node "${PLUGIN_ROOT}/hooks/scripts/no-backlog-guard.mjs"',
     'PreToolUse:0:1': 'node "${PLUGIN_ROOT}/hooks/scripts/git-guard.mjs"',
     'PreToolUse:0:2': 'node "${PLUGIN_ROOT}/hooks/scripts/publish-guard-codex.mjs"',
     'PreToolUse:1:0': 'node "${PLUGIN_ROOT}/hooks/scripts/protect-files-codex.mjs"',
     'SessionStart:0:0': 'node "${PLUGIN_ROOT}/hooks/scripts/inject-charter.mjs" session codex',
-    'SessionStart:1:0': 'node "${PLUGIN_ROOT}/scripts/install-delegate.mjs" install',
     'SubagentStart:0:0': 'node "${PLUGIN_ROOT}/hooks/scripts/inject-charter.mjs" subagent codex',
+    'PreToolUse:2:0': 'node "${PLUGIN_ROOT}/hooks/scripts/child-guard.mjs" pre codex',
+    'UserPromptSubmit:0:0': 'node "${PLUGIN_ROOT}/hooks/scripts/child-guard.mjs" prompt codex',
   }
   const codexHooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'codex.json'), 'utf8')).hooks
   for (const [key, command] of Object.entries(CODEX_TRUSTED)) {
     const [event, group, handler] = key.split(':')
     assert.equal(codexHooks[event]?.[Number(group)]?.hooks?.[Number(handler)]?.command, command, `hooks/codex.json moved or changed ${key}`)
   }
+  const codexHandlers = Object.values(codexHooks).flat().flatMap((group) => group.hooks)
+  assert.equal(codexHandlers.length, Object.keys(CODEX_TRUSTED).length, 'hooks/codex.json registers a handler this table does not list')
+  assert.deepEqual(Object.keys(codexHooks).sort(), ['PreToolUse', 'SessionStart', 'SubagentStart', 'UserPromptSubmit'])
   assert.equal(codexHooks.PreToolUse[0].matcher, 'Bash')
   assert.equal(codexHooks.PreToolUse[1].matcher, 'apply_patch|Edit|Write')
+  assert.equal(codexHooks.PreToolUse[2].matcher, '.*')
   assert.equal(codexHooks.PreToolUse[0].hooks.length, 3)
+  assert.equal(codexHooks.UserPromptSubmit[0].hooks[0].additionalContextLimit, 6000)
   ok(`hooks/codex.json keeps all ${Object.keys(CODEX_TRUSTED).length} trusted hooks at their positions with their command strings`)
 
-  // Codex caps a hook's additionalContext by this limit, in tokens; the seat context inlines the
-  // answer schema while the whole context stays within 6000 bytes, which no tokenizer counts as
-  // more than 6000 tokens, so the prompt hook asks for more than the default.
-  const promptLimit = { claude: {}, codex: { additionalContextLimit: 6000 } }
-  for (const [file, variable, host, matcher] of [['hooks.json', 'CLAUDE_PLUGIN_ROOT', 'claude', '*'], ['codex.json', 'PLUGIN_ROOT', 'codex', '.*']]) {
-    const { hooks } = JSON.parse(readFileSync(join(ROOT, 'hooks', file), 'utf8'))
-    const command = (mode) => `node "\${${variable}}/hooks/scripts/seat-guard.mjs" ${mode} ${host}`
-    const seatGroups = (event) => (hooks[event] ?? []).filter((group) => group.hooks.some((hook) => hook.command.includes('seat-guard.mjs')))
-    const pre = hooks.PreToolUse.at(-1)
-    assert.deepEqual(seatGroups('PreToolUse'), [pre], `hooks/${file}: the seat guard is not the last PreToolUse group alone`)
-    assert.deepEqual(pre, { matcher, hooks: [{ type: 'command', command: command('pre'), timeout: 10 }] })
-    assert.deepEqual(hooks.UserPromptSubmit, [{ hooks: [{ type: 'command', command: command('prompt'), timeout: 10, ...promptLimit[host] }] }])
-    assert.deepEqual(hooks.Stop, [{ hooks: [{ type: 'command', command: command('stop'), timeout: 30 }] }])
-    for (const event of Object.keys(hooks).filter((name) => !['PreToolUse', 'UserPromptSubmit', 'Stop'].includes(name))) {
-      assert.deepEqual(seatGroups(event), [], `hooks/${file} registers the seat guard on ${event}`)
-    }
-    ok(`hooks/${file} registers the seat guard as the last PreToolUse group, matcher ${JSON.stringify(matcher)}, on UserPromptSubmit${host === 'codex' ? ' with a 6000-token context limit' : ''}, and on Stop with a 30 s timeout`)
-  }
-
-  // The elicitation guard is Claude-only: Codex 0.164.0 has no Elicitation event, so it registers nowhere in codex.json.
-  const claudeHooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'hooks.json'), 'utf8')).hooks
-  assert.deepEqual(claudeHooks.Elicitation, [{ hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/elicitation-guard.mjs"', timeout: 5 }] }])
-  assert.equal(codexHooks.Elicitation, undefined, 'hooks/codex.json registers an Elicitation event')
-  for (const [file, hooks] of [['hooks.json', claudeHooks], ['codex.json', codexHooks]]) {
-    for (const event of Object.keys(hooks).filter((name) => file === 'codex.json' || name !== 'Elicitation')) {
-      const found = (hooks[event] ?? []).some((group) => group.hooks.some((hook) => hook.command.includes('elicitation-guard.mjs')))
-      assert.equal(found, false, `hooks/${file} registers the elicitation guard on ${event}`)
-    }
-  }
-  ok('hooks/hooks.json registers the elicitation guard on Elicitation alone, with no matcher; hooks/codex.json registers none')
+  const claudeHooks = JSON.parse(readFileSync(join(ROOT, 'hooks', 'claude.json'), 'utf8')).hooks
+  assert.deepEqual(Object.keys(claudeHooks).sort(), ['PreToolUse', 'SessionStart', 'SubagentStart'], 'hooks/claude.json registers an event beyond session, subagent and tool use')
+  assert.deepEqual(claudeHooks.PreToolUse.at(-1), { matcher: '*', hooks: [{ type: 'command', command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/child-guard.mjs" pre claude', timeout: 10 }] })
+  const claudeChildGroups = claudeHooks.PreToolUse.filter((group) => group.hooks.some((hook) => hook.command.includes('child-guard.mjs')))
+  assert.equal(claudeChildGroups.length, 1, 'hooks/claude.json registers the child guard more than once')
+  ok('hooks/claude.json registers the child guard as the last PreToolUse group, matcher "*", and no prompt, stop or elicitation hook')
 
   const seat = seatPayload(charter)
   for (const host of ['claude', 'codex']) {

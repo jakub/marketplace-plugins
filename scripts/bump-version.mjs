@@ -4,7 +4,6 @@
 //   - plugins/<name>/.claude-plugin/plugin.json
 //   - plugins/<name>/.codex-plugin/plugin.json (when present)
 //   - plugins/<name>/.antigravity-plugin/plugin.json (when present)
-//   - plugins/flow/.mcp.json --flow-version pin (for flow)
 //
 // Run only when the human explicitly asks to bump a version.
 // Usage: node scripts/bump-version.mjs [--dry-run] <plugin> <X.Y.Z>
@@ -50,16 +49,6 @@ for (const rel of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.
   const p = join(pluginRoot, rel)
   if (existsSync(p)) queueJson(p, (obj) => { obj.version = version })
 }
-if (name === 'flow') {
-  const mcpPath = join(pluginRoot, '.mcp.json')
-  queueJson(mcpPath, (obj) => {
-    const a = obj.flow_delegate?.args
-    const idx = Array.isArray(a) ? a.indexOf('--flow-version') : -1
-    if (idx === -1 || idx + 1 >= a.length) throw new Error('flow/.mcp.json is missing --flow-version')
-    a[idx + 1] = version
-  })
-}
-
 for (const u of updates) {
   if (!dryRun) writeFileSync(u.path, u.text)
   console.log(`${dryRun ? '[dry-run] ' : ''}${relative(ROOT, u.path)} -> ${version}`)

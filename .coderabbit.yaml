@@ -52,7 +52,7 @@ reviews:
           evidence cannot be accessed, including tailnet-only artifacts.
           Do not infer success from pasted totals or claim to have run tests.
   path_instructions:
-    - path: "{**/*,**/.*,.github/**,.flow/**,.claude-plugin/**,plugins/*/.claude-plugin/**,plugins/*/.codex-plugin/**,plugins/*/.mcp.json}"
+    - path: "{**/*,**/.*,.github/**,.flow/**,.claude-plugin/**,plugins/*/.claude-plugin/**,plugins/*/.codex-plugin/**,plugins/*/.antigravity-plugin/**,plugins/*/hooks.json}"
       instructions: |
         Prioritize reachable correctness, security, concurrency, data-loss,
         and user-visible behavior defects. Test assertions that can falsely
@@ -77,7 +77,7 @@ reviews:
         over generic coverage requests. For mutation evidence, identify the
         target assertion failure and successful control. A build failure,
         timeout, or unrelated failure does not prove mutation detection.
-    - path: "plugins/flow/{**/*,.claude-plugin/**,.codex-plugin/**,.mcp.json}"
+    - path: "plugins/flow/{**/*,.claude-plugin/**,.codex-plugin/**,.antigravity-plugin/**,hooks.json}"
       instructions: |
         Read the applicable module contract and executor header before
         proposing changes to Flow authority or lifecycle behavior.

@@ -39,7 +39,7 @@ const ownerRepo = (path) => {
 }
 
 /** { host, owner, repo } or { problem }, and never any part of the input in a problem. */
-const parseRemote = (url) => {
+export const parseRemote = (url) => {
   const raw = typeof url === 'string' ? url.trim() : ''
   if (raw === '') return { problem: 'absent' }
   let host

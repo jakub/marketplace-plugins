@@ -43,10 +43,12 @@ git('commit', '-qm', 'seed')
 writeFileSync(join(repo, 'loose.txt'), 'before\n')
 
 const first = snapshot()
-assert.deepEqual(Object.keys(first).sort(), ['cached', 'diff', 'status', 'untracked'])
-assert.ok(Object.values(first).every((digest) => /^[0-9a-f]{64}$/.test(digest)), 'a digest is not sha256 hex')
+assert.deepEqual(Object.keys(first).sort(), ['cached', 'diff', 'head', 'status', 'untracked'])
+const { head: firstHead, ...digests } = first
+assert.ok(Object.values(digests).every((digest) => /^[0-9a-f]{64}$/.test(digest)), 'a digest is not sha256 hex')
+assert.equal(firstHead, git('rev-parse', 'HEAD').trim(), 'head is not the checkout\'s HEAD commit')
 assert.deepEqual(moved(first, snapshot()), [], 'two snapshots of one unchanged tree disagree')
-ok('four sha256 digests, and an unchanged tree snapshots the same twice')
+ok('four sha256 digests and the HEAD commit, and an unchanged tree snapshots the same twice')
 
 // The case the porcelain status cannot see on its own: same path, same mode, different bytes.
 // Without the tar stream a seat could rewrite every untracked file and every digest would hold.
@@ -76,6 +78,23 @@ assert.deepEqual(moved(beforeScratch, snapshot(linked)), [], 'a write under the 
 writeFileSync(join(linked, 'stray.md'), 'not scratch\n')
 assert.ok(moved(beforeScratch, snapshot(linked)).includes('untracked'), 'an unexcluded write beside the scratch moved no untracked digest')
 ok('a write under an excluded .flow-scratch/ in a linked worktree moves no digest, and one beside it does')
+
+// A seat that checks out another commit leaves a clean tree behind: no status line, no diff, the
+// same untracked files. Only the commit says the review read something else.
+const detached = join(tmp, 'detached')
+git('worktree', 'add', '-q', '--detach', detached, 'HEAD')
+const pinned = snapshot(detached)
+execFileSync('git', ['-C', detached, 'commit', '-q', '--allow-empty', '-m', 'another clean commit'], { env: gitEnv })
+const walked = snapshot(detached)
+assert.deepEqual(moved(pinned, walked), ['head'], 'a checkout that moved to another clean commit moved something other than head, or nothing')
+execFileSync('git', ['-C', detached, 'checkout', '-q', '--detach', pinned.head], { env: gitEnv })
+assert.deepEqual(moved(pinned, snapshot(detached)), [], 'a checkout back at the pinned commit does not snapshot as it did')
+ok('a checkout moved to another clean commit moves head and no digest, and moving it back restores the snapshot')
+
+const unborn = join(tmp, 'unborn')
+execFileSync('git', ['init', '-q', '-b', 'main', unborn], { env: gitEnv })
+assert.equal(snapshot(unborn).head, null, 'a repository with no commit did not snapshot head as null')
+ok('a repository with no commit yet snapshots head as null')
 
 // A path that is not a worktree has to fail loudly. A snapshot that quietly returns digests for
 // the wrong tree is worse than no snapshot: the reconcile would compare two of them and pass.
