@@ -26,7 +26,7 @@ Without a ticket, look for unstated requirements and better approaches first, th
 
 ## Models
 
-2026-11-20 AA fixed harnesses: `Code` is mean(TB 4.0, FrontierCode 2.0), `Min` is output tokens/speed, `$/task` is geometric mean, `AutoB` is AutomationBench %, `Halluc` is Omniscience hallucination % (lower is better), `Brief` is Briefcase v1.1 Elo. GPT-6.2 isn't in Cognition v1.1 yet, and Sol 6.1 ran ~2× slower in Codex than AA.
+2026-11-20 AA: `Code` mean(TB 4.0, FC 2.0), `Min` tokens/speed, `$/task` geom. mean, `AutoB` AutomationBench %, `Halluc` Omniscience hallucination % (lower better), `Brief` Briefcase v1.1 Elo. GPT-6.2 absent from Cognition v1.1; Sol 6.1 ran ~2× slower in Codex.
 
 Rung | Code | Min | $/task | AutoB | Halluc | Brief | Start here for
 - | -: | -: | -: | -: | -: | -: | -
@@ -44,13 +44,13 @@ Neon 4 med | 46 | 9 | 2.61 | 78 | 16 | 1518 | default writing/docs, wide scout, 
 Neon 4 high | 52 | 16 | 4.82 | 79 | 14 | 1632 | default 3rd-POV review (r1-3), tie-break
 Neon 4 xhigh | 54 | 23 | 7.46 | 79 | 14 | 1699 | high-risk 3rd-POV review, mentor
 
-By default, Anthropic writes code (`Opus` first, `Fable` when warranted), OpenAI reviews (`Sol`, `Astra`), and Gemini 4 `Neon` owns technical writing and docs (`Fable` outside T3) and gives a third perspective. `Sonnet` and `Terra` form the parallel subagent pool. Watch `$/task` against daily quota, and favor lower `Min` and split lanes on long chains.
+By default, Anthropic writes (`Opus` first, `Fable` when warranted), OpenAI reviews (`Sol`, `Astra`), and `Neon` owns docs/writing (`Fable` outside T3) and a 3rd POV. `Sonnet` and `Terra` are the parallel subagent pool. Watch `$/task` against quota; favor lower `Min` and split lanes on long chains.
 
-Pick the model for domain, taste, and risk, and set effort by how tight the checks are (`low` for lookups or tight tests, `med` for settled work, UI, or copy, `high` for multi-file work or review, `xhigh` for adversarial checks, invariants, or deadlocks). Skip Haiku, `max`, `ultra`, and `Fable xhigh` on code (`high` ties it at half the time and cost). Raise effort if a seat came close, switch labs after two wrong mental models, and send visual checks to `Neon`.
+Pick model by domain, taste, and risk, and effort by how tight checks are (`low` lookups/tight tests, `med` settled work/UI/copy, `high` multi-file/review, `xhigh` adversarial/invariants/deadlocks). Skip Haiku, `max`, `ultra`, and `Fable xhigh` on code (`high` ties it at half the cost/time). Raise effort if close, switch labs after two wrong mental models, and send visual checks to `Neon`.
 
 Taste scores are `Fable 5.2` (10), `Neon 4` (10 writing/docs, on trial elsewhere), and `Opus 5.5` (9 overall), with OpenAI trailing aside from occasional `Astra` UI. For ambiguous UI, race `Opus med` against `Astra med` and let `Neon` score screenshots. `Mythos 5.2` and `Daybreak Blue` are `Fable 5.2` and `Sol 6.2` without cyber classifiers. Run them at `xhigh` for defensive security, cross-reviewing each other. Mentors advise only and never write.
 
-Same-family models share blind spots, so reviews cross families. On larger `standard` or `high` diffs, pair one deep OpenAI pass with 2-4 parallel split lanes (`Terra` or `Sol med`), plus `Neon` through round 3 in T3 (rounds 4-5 use `babysit`'s significance gate). Split lanes run alone only on `low` risk or early checkpoints. For a second design view, run an independent pass from another lab.
+Same-family models share blind spots, so reviews cross families. GPT-6.2 (`Sol`, `Astra`) finds bugs well but over-calls real-world likelihood and severity; treat its severity as uncalibrated and verify claims at the real entry point before fixing. On larger `standard` or `high` diffs, pair one deep OpenAI pass with 2-4 parallel split lanes (`Terra` or `Sol med`), plus `Neon` through round 3 in T3 (rounds 4-5 use `babysit`'s significance gate). Split lanes run alone only on `low` risk or early checkpoints. For a second design view, run an independent pass from another lab.
 
 Report a refusal and the work it blocked. For `reasoning_extraction`, revise the prompt. After two refusals, stop and ask the user.
 

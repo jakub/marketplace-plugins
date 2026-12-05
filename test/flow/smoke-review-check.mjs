@@ -366,10 +366,73 @@ ok('a path listed under read and also under partial or unopened is insufficient'
   assert.equal(absent.status, 2, 'a missing second result did not fail the run')
   ok('every --result must be readable and match the schema')
 }
+const finding = (over = {}) => ({
+  severity: 'high',
+  confidence: 80,
+  in_scope: true,
+  title: 't',
+  file: 'a.txt',
+  line: 1,
+  detail: 'd',
+  basis: 'reproduced',
+  probe: { command: 'node .flow-scratch/repro.mjs', observed: 'exited 1: boom' },
+  ...over,
+})
+
+{
+  const f1 = finding()
+  const f2 = finding({
+    severity: 'medium',
+    in_scope: false,
+    basis: 'code-path',
+    probe: { command: '', observed: 'static invariant only; no runtime entry point' },
+  })
+  const f3 = finding({
+    severity: 'low',
+    in_scope: true,
+    basis: 'grounded-unresolved',
+    probe: { command: 'node .flow-scratch/race.mjs', observed: 'ran 50x without triggering race; needs injected delay' },
+  })
+  const single = run(dir, base, head, { findings: [f1, f2], coverage: result([...TEXT]).coverage })
+  assert.equal(single.status, 0, single.stderr)
+  assert.deepEqual(single.report.findings, {
+    total: 2,
+    in_scope: 1,
+    out_of_scope: 1,
+    probed: 1,
+    by_basis: { reproduced: 1, 'code-path': 1, 'grounded-unresolved': 0 },
+    by_severity: { critical: 0, high: 1, medium: 1, low: 0 },
+  })
+  const combined = runAll(
+    dir,
+    base,
+    head,
+    { findings: [f1, f2], coverage: result(['a.txt', 'gone.txt']).coverage },
+    { findings: [f3], coverage: result(['moved.txt', 'old.txt', 'src/new.txt']).coverage },
+  )
+  assert.equal(combined.status, 0, combined.stderr)
+  assert.deepEqual(combined.report.findings, {
+    total: 3,
+    in_scope: 2,
+    out_of_scope: 1,
+    probed: 2,
+    by_basis: { reproduced: 1, 'code-path': 1, 'grounded-unresolved': 1 },
+    by_severity: { critical: 0, high: 1, medium: 1, low: 1 },
+  })
+  ok('valid findings pass and report total, in_scope, out_of_scope, probed, by_basis and by_severity across results')
+}
 for (const [label, value] of [
   ['no coverage', { findings: [] }],
   ['an unknown key', { ...result([...TEXT]), extra: 1 }],
-  ['a bad basis', { findings: [{ severity: 'high', confidence: 50, title: 't', file: 'a.txt', line: 1, detail: 'd', basis: 'guess' }], coverage: result().coverage }],
+  ['a bad basis', { findings: [finding({ basis: 'guess' })], coverage: result([...TEXT]).coverage }],
+  ['missing in_scope', { findings: [(() => { const { in_scope: _, ...rest } = finding(); return rest })()], coverage: result([...TEXT]).coverage }],
+  ['non-boolean in_scope', { findings: [finding({ in_scope: 'yes' })], coverage: result([...TEXT]).coverage }],
+  ['missing probe', { findings: [(() => { const { probe: _, ...rest } = finding(); return rest })()], coverage: result([...TEXT]).coverage }],
+  ['unknown key in probe', { findings: [finding({ probe: { command: 'x', observed: 'y', extra: 1 } })], coverage: result([...TEXT]).coverage }],
+  ['reproduced with empty probe.command', { findings: [finding({ basis: 'reproduced', probe: { command: '', observed: 'saw it' } })], coverage: result([...TEXT]).coverage }],
+  ['reproduced with whitespace probe.command', { findings: [finding({ basis: 'reproduced', probe: { command: '   ', observed: 'saw it' } })], coverage: result([...TEXT]).coverage }],
+  ['empty probe.observed on code-path', { findings: [finding({ basis: 'code-path', probe: { command: '', observed: '' } })], coverage: result([...TEXT]).coverage }],
+  ['whitespace probe.observed on grounded-unresolved', { findings: [finding({ basis: 'grounded-unresolved', probe: { command: 'cmd', observed: ' \n ' } })], coverage: result([...TEXT]).coverage }],
   ['a non-string path', result([1])],
   ['not JSON', '{nope'],
 ]) {
@@ -380,7 +443,7 @@ for (const [label, value] of [
 assert.deepEqual(validateResult({ base, head, ...result(['a']) }), [])
 assert.deepEqual(validateResult(result(['a'])), ['$: missing base', '$: missing head'])
 assert.ok(FINDINGS_SCHEMA.properties.findings)
-ok('a schema-invalid or unparseable result exits 2 with no report')
+ok('a schema-invalid, probe-invalid, or unparseable result exits 2 with no report')
 {
   const noResult = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, '--repo', dir], { encoding: 'utf8', env, input: JSON.stringify(pinned(dir, base, head, result([...TEXT]))) })
   assert.notEqual(noResult.status, 0)

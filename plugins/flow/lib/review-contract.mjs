@@ -7,10 +7,11 @@
 // diff and refuses one written for another range. This file imports nothing from the repository.
 
 export const BASIS = ['reproduced', 'code-path', 'grounded-unresolved']
+export const SEVERITY = ['critical', 'high', 'medium', 'low']
 
 // Written in the subset Codex enforces for structured output: closed objects, every property
 // required. Nothing checks a reviewer's reply against it on its own: scripts/review-check.mjs
-// does, through RESULT_SCHEMA, when the orchestrator runs it on the result file.
+// does, through RESULT_SCHEMA and validateResult, when the orchestrator runs it on the result file.
 export const FINDINGS_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -21,22 +22,32 @@ export const FINDINGS_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['severity', 'confidence', 'title', 'file', 'line', 'detail', 'basis'],
+        required: ['severity', 'confidence', 'in_scope', 'title', 'file', 'line', 'detail', 'basis', 'probe'],
         properties: {
-          severity: { type: 'string', enum: ['critical', 'high', 'medium', 'low'] },
+          severity: { type: 'string', enum: SEVERITY },
           confidence: { type: 'integer', minimum: 0, maximum: 100 },
+          in_scope: { type: 'boolean' },
           title: { type: 'string' },
           file: { type: 'string' },
           line: { type: 'integer', minimum: 0 },
           detail: { type: 'string' },
           basis: { type: 'string', enum: BASIS },
+          probe: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['command', 'observed'],
+            properties: {
+              command: { type: 'string' },
+              observed: { type: 'string' },
+            },
+          },
         },
       },
     },
   },
 }
 
-export const REVIEW_INSTRUCTION = 'Act as an adversarial code reviewer and try to refute the change. Hunt for reachable correctness, security, concurrency and trust-boundary defects, never style or formatting, and read surrounding code and tests as needed. Do not edit files. Each finding is a claim the orchestrator checks against the intended case your brief names. In `detail`, give the entry point, the input, who sends that input, and the consequence. Set `basis` to `reproduced` when you ran it, `code-path` when you traced it through the code, or `grounded-unresolved` when the code makes it credible but you could not settle it, and then say what evidence is missing. If a concern falls outside the intended case, report it and say so instead of leaving it out. Cite a repository-relative file and the first affected line in the new code. A decision your brief marks user-settled stands unless you bring new evidence: a materially different reachable path, a different consequence, a different broken obligation, or a refuted premise. Another reviewer repeating the same repro is not new evidence. An orchestrator call may also be challenged on its premise.'
+export const REVIEW_INSTRUCTION = 'Act as an adversarial code reviewer and try to refute the change. Hunt for reachable correctness, security, concurrency and trust-boundary defects, never style or formatting, and read surrounding code and tests as needed. Never edit repository files; only write throwaway repro scripts and your result JSON inside the `.flow-scratch/` directory your brief names. Before reporting any runtime or behavior claim, test it against the real entry point with a command or scratch script in `.flow-scratch/` using realistic inputs a real caller can supply, never by calling internal helpers with impossible inputs or mocking away upstream guards. If your probe refutes the claim or shows an upstream guard blocks it, drop the claim; if a race or environment limit kept it inconclusive, use `grounded-unresolved` and state what blocked it. Each finding is a claim the orchestrator checks against the intended case your brief names. In `detail`, give the entry point, the input, who sends that input, the realistic precondition, and the consequence. Set `in_scope` to `true` only when reachable in the intended case under realistic preconditions, and `false` when it falls outside the intended case or needs convoluted, rare preconditions (report out-of-scope concerns with `in_scope: false` instead of dropping them silently, and never inflate their severity). Set `basis` to `reproduced` when your probe triggered it, `code-path` when you traced it statically without a runnable check, or `grounded-unresolved` when the code makes it credible but you could not settle it, and say what evidence is missing. Always fill `probe`: set `command` to the exact command you ran (empty string only when no runnable check applies) and `observed` to the output you saw or the specific reason no probe ran. Cite a repository-relative file and the first affected line in the new code. A decision your brief marks user-settled stands unless you bring new evidence: a materially different reachable path, a different consequence, a different broken obligation, or a refuted premise. Another reviewer repeating the same repro is not new evidence. An orchestrator call may also be challenged on its premise.'
 
 const strings = { type: 'array', items: { type: 'string' } }
 
@@ -87,4 +98,18 @@ export function validateAgainst(schema, value) {
   return errors
 }
 
-export const validateResult = (value) => validateAgainst(RESULT_SCHEMA, value)
+export function validateResult(value) {
+  const errors = validateAgainst(RESULT_SCHEMA, value)
+  if (Array.isArray(value?.findings)) {
+    value.findings.forEach((finding, i) => {
+      if (!isObject(finding) || !isObject(finding.probe)) return
+      if (finding.basis === 'reproduced' && typeof finding.probe.command === 'string' && finding.probe.command.trim() === '') {
+        errors.push(`$.findings[${i}].probe.command: required when basis is reproduced`)
+      }
+      if (typeof finding.probe.observed === 'string' && finding.probe.observed.trim() === '') {
+        errors.push(`$.findings[${i}].probe.observed: must record observed output or why no probe ran`)
+      }
+    })
+  }
+  return errors
+}

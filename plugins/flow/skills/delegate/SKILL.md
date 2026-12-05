@@ -68,7 +68,7 @@ For a code review on a pinned `base..head` range:
    grep -qxF '/.flow-scratch/' <repo>/.git/info/exclude || echo '/.flow-scratch/' >> <repo>/.git/info/exclude
    ```
    The file doesn't move the tree's snapshot, because `.flow-scratch/` is ignored and `tree-snapshot.mjs` skips ignored paths. The ignore comes from the `/.flow-scratch/` line in the canonical checkout's `.git/info/exclude`, which every worktree of the repository shares. An issue claim keeps that line there, so the second command changes something only in a repository no claim has run in.
-4. In the brief, name the review worktree as the reviewer's assigned worktree, and pass the pinned `base` and `head`, the intended case, and the result path. Say plainly that the result file is the reviewer's only write: it writes that one file, once, with one shell redirect (`cat > <result-file> <<'EOF'`), and nothing else inside the worktree or outside it. A delegated child never loads `reader.md`, so put the whole shape in the brief:
+4. In the brief, name the review worktree as the reviewer's assigned worktree, and pass the pinned `base` and `head`, the intended case, and the result path. Say plainly that `<review-worktree>/.flow-scratch/` is the reviewer's only write area: it may write throwaway repro scripts there to probe claims before reporting and writes the result file once with one shell redirect (`cat > <result-file> <<'EOF'`), and touches nothing outside `.flow-scratch/`. A delegated child never loads `reader.md`, so include the prove-before-report rule (`REVIEW_INSTRUCTION` in `lib/review-contract.mjs`: test runtime/behavior claims from the real entry point with realistic caller inputs before reporting, drop refuted claims, never call internal helpers with impossible inputs or mock away upstream guards) and the whole result shape in the brief:
    ```json
    {
      "base": "<base-sha>",
@@ -77,17 +77,22 @@ For a code review on a pinned `base..head` range:
        {
          "severity": "critical | high | medium | low",
          "confidence": 80,
+         "in_scope": true,
          "title": "one line",
          "file": "repository-relative/path",
          "line": 42,
-         "detail": "the entry point, the input, who sends it, and the consequence",
-         "basis": "reproduced | code-path | grounded-unresolved"
+         "detail": "entry point, input, caller, realistic precondition, and consequence",
+         "basis": "reproduced | code-path | grounded-unresolved",
+         "probe": {
+           "command": "exact command or .flow-scratch/ script run, or empty string if static",
+           "observed": "observed failure/output, or specific reason no runnable probe applies"
+         }
        }
      ],
      "coverage": { "read": [], "partial": [], "unopened": [] }
    }
    ```
-   `base` and `head` are the two full SHAs from the brief, copied as given. The checker refuses a result that names any other range, so a file left over from an earlier head can't pass for this one. Every finding carries all seven fields, and no others. `confidence` is an integer from 0 to 100, and `line` is the first affected line in the new code. `coverage` names each file of the diff once, by its bare repository path, as read whole, read in part, or left unopened.
+   `base` and `head` are the two full SHAs from the brief, copied as given. The checker refuses a result that names any other range, so a file left over from an earlier head can't pass for this one. Every finding carries all nine fields, and no others. `confidence` is an integer from 0 to 100, `in_scope` is `true` only when reachable in the intended case under realistic preconditions, `line` is the first affected line in the new code, `probe.command` must be non-empty whenever `basis` is `reproduced`, and `probe.observed` is always non-empty. `coverage` names each file of the diff once, by its bare repository path, as read whole, read in part, or left unopened.
 5. After the child finishes, check that the review worktree still sits on the pin, then snapshot it again:
    ```sh
    git -C <review-worktree> rev-parse HEAD    # must print <head-sha>
@@ -97,8 +102,8 @@ For a code review on a pinned `base..head` range:
    ```sh
    node <plugin-root>/scripts/review-check.mjs --base <base-sha> --head <head-sha> --result <result-file> --repo <review-worktree>
    ```
-7. Act on the exit code and the three sets it prints:
-   - **Exit 0** (`unaccounted` and `insufficient` both empty; `binary` paths are listed apart and outside the required set): the review is complete. Triage `findings` per `babysit`.
+7. Act on the exit code and the JSON report (`unaccounted`, `insufficient`, `binary`, and `findings` summary counts: `total`, `in_scope`, `out_of_scope`, `probed`, `by_basis`, `by_severity`):
+   - **Exit 0** (`unaccounted` and `insufficient` both empty; `binary` paths are listed apart and outside the required set): the review is complete. Triage `findings` per `babysit` and carry the `findings` counts into the per-model precision summary.
    - **Exit 1** (`unaccounted` or `insufficient` non-empty): keep the findings it found, and never count `partial`, `unopened`, or missing paths as reviewed. Run one scoped follow-up review on those paths at the same `base` and `head`, with a result file of its own, then pass both files: `--result <first> --result <follow-up>`. A path one result reads whole completes another that left it partial, unopened, or out. Step up a rung on a second gap.
-   - **Exit 2** (bad usage, missing or invalid JSON, or a result whose `base` and `head` aren't this range's full SHAs): rerun once with the error, then step up a rung.
+   - **Exit 2** (bad usage, missing or invalid JSON, a `reproduced` finding missing `probe.command`, any finding missing `probe.observed`, or a result whose `base` and `head` aren't this range's full SHAs): rerun once with the error, then step up a rung.
 8. When you're done, copy out any result file you still need (in an `issue` run, to the issue worktree's `.flow-scratch/`), then remove the detached review worktree with `git worktree remove <review-worktree>`. Git removes ignored files with the worktree and doesn't warn, so a result file left inside is gone.

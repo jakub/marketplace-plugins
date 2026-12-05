@@ -54,8 +54,8 @@ Pass any `--expect-body` and `--require-ancestor` flags from a `chain` prompt un
 Post only three kinds of issue comments:
 
 1. **Pre-flight** (before work starts): base SHA, AC digest, risk tier, planned seats with models, efforts, and reasons, and the CI suite mapping (inv.3).
-2. **Events** (as they occur): tripwires, scope or model changes, guessed forks, fix-round totals, breaker trips, stale answers, and one triage line per review finding (reviewed head, title and location, basis, disposition, obligation or exclusion, reason, and evidence link).
-3. **Final**: verdict per acceptance criterion, plus planned versus actual reviewer coverage.
+2. **Events** (as they occur): tripwires, scope or model changes, guessed forks, fix-round totals, breaker trips, stale answers, and one triage line per review finding (reviewed head, reviewer model, title and location, `in_scope`, `basis`, probe/verification result, disposition, obligation or exclusion, reason, and evidence link).
+3. **Final**: verdict per acceptance criterion, planned versus actual reviewer coverage, and one precision line per reviewer model summarizing reported, `in_scope`, probed, verified-at-entry-point, fixed, and rejected counts by reason (e.g. `Sol 6.2 xhigh: 6 reported (4 in_scope, 2 probed) -> 2 verified, 1 fixed, 5 rejected [2 unreachable, 2 low-likelihood, 1 scope]`).
 
 After any interruption or recovery, re-read live state. A journal entry never authorizes a later action on its own.
 

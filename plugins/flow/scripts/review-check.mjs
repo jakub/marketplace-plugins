@@ -40,15 +40,18 @@
 // `./`), so `./a`, `a` and `<repo>/a` are one file. It names diff path P when it is P, or P, a
 // space and a note in parentheses; an exact match wins, otherwise the longest such P.
 //
-// stdout is one JSON report: {ok, base, head, expected, unaccounted, insufficient, binary}.
+// stdout is one JSON report: {ok, base, head, expected, unaccounted, insufficient, binary, findings},
+// where `findings` summarizes total, in_scope, out_of_scope, probed, by_basis, and by_severity
+// across all supplied result files.
 // Exit 0 only when unaccounted and insufficient are both empty; 1 when either holds a path;
-// 2 for bad usage, an unreadable or schema-invalid result, a result written for another range, or
+// 2 for bad usage, an unreadable or schema-invalid result (including `basis: "reproduced"` without
+// a probe command or any finding without `probe.observed`), a result written for another range, or
 // a diff git cannot produce.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { validateResult } from '../lib/review-contract.mjs'
+import { BASIS, SEVERITY, validateResult } from '../lib/review-contract.mjs'
 
 const USAGE = 'usage: review-check.mjs --base <rev> --head <rev> --result <file> [--result <file>]... [--repo <dir>]'
 const SNIFF_BYTES = 8000
@@ -143,6 +146,26 @@ export function classify(results, root, text) {
   return { unaccounted: unread.filter((file) => !short.has(file)), insufficient: unread.filter((file) => short.has(file)) }
 }
 
+export function summarizeFindings(results) {
+  const by_basis = Object.fromEntries(BASIS.map((key) => [key, 0]))
+  const by_severity = Object.fromEntries(SEVERITY.map((key) => [key, 0]))
+  let total = 0
+  let in_scope = 0
+  let out_of_scope = 0
+  let probed = 0
+  for (const result of results) {
+    for (const finding of result.findings) {
+      total += 1
+      if (finding.in_scope) in_scope += 1
+      else out_of_scope += 1
+      by_basis[finding.basis] += 1
+      by_severity[finding.severity] += 1
+      if (finding.probe.command.trim() !== '') probed += 1
+    }
+  }
+  return { total, in_scope, out_of_scope, probed, by_basis, by_severity }
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2))
   const repo = resolve(args.repo ?? process.cwd())
@@ -170,8 +193,9 @@ function main() {
     return result
   })
   const { unaccounted, insufficient } = classify(results, root, text)
+  const findings = summarizeFindings(results)
   const ok = unaccounted.length === 0 && insufficient.length === 0
-  process.stdout.write(`${JSON.stringify({ ok, base, head, expected: text, unaccounted, insufficient, binary }, null, 2)}\n`)
+  process.stdout.write(`${JSON.stringify({ ok, base, head, expected: text, unaccounted, insufficient, binary, findings }, null, 2)}\n`)
   process.exit(ok ? 0 : 1)
 }
 

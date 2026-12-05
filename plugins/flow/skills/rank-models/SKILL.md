@@ -79,7 +79,7 @@ Generate the table with a script from the extracted numbers, never by hand, so r
 
 - **The table**: columns `Rung | Code | Min | $/task | AutoB | Halluc | Brief | Start here for`, padded so raw markdown aligns, no outer pipes, text left-aligned, numbers right-aligned (`---: |`), and no trailing spaces. Order Anthropic, then OpenAI, then Google. Whole numbers for `Code`, `Min`, `AutoB`, `Halluc` and `Brief`; two decimals for `$/task`.
 - **The sentence above the table**: as-of date, the four AA axes and cost/time basis, and Cognition cross-check caveats.
-- **The paragraphs below it**: model-vs-effort triage and mid-flight movement rules, defaults/subagent-pool/chain-throughput guidance, taste scores and security mappings, cross-family and 3rd-POV review rules, and refusal handling.
+- **The paragraphs below it**: model-vs-effort triage and mid-flight movement rules, defaults/subagent-pool/chain-throughput guidance, taste scores and security mappings, model-calibration caveats, cross-family and 3rd-POV review rules, and refusal handling.
 
 Check every claim against the new numbers, and search `plugins/flow` for any stale model IDs or examples.
 
