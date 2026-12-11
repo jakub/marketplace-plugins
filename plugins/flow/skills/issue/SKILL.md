@@ -1,14 +1,14 @@
 ---
 name: issue
 description: Implement one ready-for-agent issue hands-off, through a pushed, reviewed, evidenced PR, then hand it to babysit. Never merges. Use when the user asks to run a specific issue number. Never start it from a finished prep, a defect you found, or a survey.
-allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, TaskOutput, TaskStop, PushNotification, Agent, SendMessage, AskUserQuestion, Skill, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__t3_thread_read
+allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, TaskOutput, TaskStop, PushNotification, Agent, SendMessage, AskUserQuestion, Skill, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__t3_thread_read, mcp__t3-code__pull_request_read
 ---
 
 # issue
 
 If the user triggered this, they aren't watching. You own the issue from claim through a pushed, reviewed, evidenced PR, then hand it straight to `babysit`. You never merge and never retire the worktree (`land` owns both; a chain land grant lets `babysit` hand the clean PR to `land`). See `reference.md` beside this file for claim refusal and retry rules, early checkpoint review details, and the 5-step suspension protocol.
 
-You're the orchestrator. Keep file scans, command output, and diffs inside seats, and keep decisions in the main thread. Choose seats, models, parallelism, and review rounds for each issue and journal those choices.
+Own delivery. A small fix can go straight from reproduction to implementation and independent review. A risky change might need a design challenge or several writers. Decide what the issue needs and keep the original acceptance criteria in reach.
 
 ## Who can start it
 
@@ -34,10 +34,10 @@ GOOD
 
 Before modifying anything or spawning seats, verify that cross-lab delegation works:
 
-- **In T3 Code**, call `orchestrator_capabilities` and confirm every provider you need (`claudeAgent`, `codex`, and `antigravity` when using `Neon`) reports `canRunCrossProviderChildTask: true`, with write access to `<repo>/.flow-worktrees/`. Also confirm your parent `runtimeMode` is at least as wide as any child you will spawn (`full-access` is required to spawn an `antigravity` child). Then pass `delegate` §1's Codex trust check, `node <plugin-root>/scripts/codex-trust.mjs` with exit 0. Codex skips an untrusted hook and says nothing, so without that exit a Codex child would run unheld.
+- **In T3 Code**, call `orchestrator_capabilities` and confirm every provider you need for implementation and independent review reports `canRunCrossProviderChildTask: true`, with write access to `<repo>/.flow-worktrees/`. Also confirm your parent `runtimeMode` is at least as wide as any child you will spawn (`full-access` is required to spawn an `antigravity` child). Before claiming, pass `delegate` §1's Codex trust check, `node <plugin-root>/scripts/codex-trust.mjs` with exit 0. Codex skips an untrusted hook and says nothing, so without that exit a Codex child would run unheld.
 - **Outside T3 Code**, cross-family delegation isn't available. Because `issue` requires cross-family review, stop before claiming or changing anything and tell the user to run it in T3 Code.
 
-If preflight fails, stop without writing anything (no label, comment, or ping). Never label a failed start `needs-human` (that blocks the next claim), and never write the code yourself just because a seat couldn't start.
+If a required route fails preflight, stop without writing anything. A failed start must leave the issue claimable. Never waive independent review.
 
 ## 2. Claim
 
@@ -51,41 +51,40 @@ Pass any `--expect-body` and `--require-ancestor` flags from a `chain` prompt un
 
 ## 3. Journal
 
-Post only three kinds of issue comments:
+Record enough for another session to resume safely.
 
-1. **Pre-flight** (before work starts): base SHA, AC digest, risk tier, planned seats with models, efforts, and reasons, and the CI suite mapping (inv.3).
-2. **Events** (as they occur): tripwires, scope or model changes, guessed forks, fix-round totals, breaker trips, stale answers, and one triage line per review finding (reviewed head, reviewer model, title and location, `in_scope`, `basis`, probe/verification result, disposition, obligation or exclusion, reason, and evidence link).
-3. **Final**: verdict per acceptance criterion, planned versus actual reviewer coverage, and one precision line per reviewer model summarizing reported, `in_scope`, probed, verified-at-entry-point, fixed, and rejected counts by reason (e.g. `Sol 6.2 xhigh: 6 reported (4 in_scope, 2 probed) -> 2 verified, 1 fixed, 5 rejected [2 unreachable, 2 low-likelihood, 1 scope]`).
+- At claim, record the base, AC digest, risk, planned review and exactly which checks CI will run (inv.3).
+- As decisions change, record tripwires, forks, stale answers, blockers and each fix batch with its cumulative count. Group duplicate findings. Keep the reviewed head, reviewer, evidence and disposition for each distinct claim.
+- At handoff, link the evidence ledger, final review coverage, remaining limitations and fix count.
 
-After any interruption or recovery, re-read live state. A journal entry never authorizes a later action on its own.
+Re-read live state after any interruption. A journal records what happened. Only the user can grant authority.
 
-## 4. Design pass
+## 4. Deliver the change
 
-Run a design pass for every `standard`, `high`, or chain-dependent issue (even at `low`). A standalone `low` issue skips it, though you still write a checkpoint plan if there's more than one checkpoint. On chain-dependent runs, every leg checks the spec against every parent's merged diff, and any conflict escalates as `needs-info`. Launch the native leg (smallest change, maximum reuse) and an independent other-family leg (own shape, unstated gaps) together, plus `Neon 4 high` (`Neon 4 xhigh` on `high` risk) as a third independent leg in T3 Code when `antigravity` is enabled. Synthesize the proposals explicitly instead of averaging them.
+Start with how you'll observe success and a meaningful failure. On a chain, check the spec against each parent's merged diff before building on it. A conflict goes back as `needs-info`. Resolve small implementation choices here. Return a genuinely open design to `prep`.
 
-Your checkpoint plan lists each checkpoint's id, owned files (inv.6), parent checkpoints (premise checkpoints first), and difficulty based on what could break rather than file count. Match each checkpoint to the charter roster instead of defaulting every slice to `Opus`: send well-tested slices and test fixtures to `Sonnet 5.5 high`, technical writing, docs, and ADRs to `Neon 4 med` in T3 (`Fable` outside T3), and defensive security or auth boundaries to `Mythos 5.2 xhigh` (cross-reviewed by `Daybreak Blue xhigh`). Run independent checkpoints in parallel write lanes by default, and favor lower `Min` on chain runs for throughput.
+Split work where it helps you check a premise early or run independent changes together. Give each checkpoint an owner, scope, dependencies and a check. Start dependents only when parent commits and checks are verified on the run branch. If a premise changes, pause or steer dependent work and recheck it before counting it done.
 
-- Start a checkpoint only after every parent's commits pass inv.8's git check and its named checks are green on those commits.
-- A checkpoint is done when it's committed and verified on the run branch, never merged.
-- If a parent changes or a premise fails, pause or steer dependent seats with verified state (§6) and re-verify each before counting it done. If a failed premise requires a user decision, go to §8.
-- Treat a small mid-run shape question as a fork (§8) journaled as `prep-gap`. Send a genuinely open design back through `prep` as `needs-info`.
+Before any review fix batch, including early reviews, use `babysit` §Rounds to gather feedback from the PR if it exists and triage it alongside local results. Carry the same budget through handoff. Once review and evidence are complete, push the reviewed head, open or update the PR and hand it to `babysit`.
 
 ## 5. Invariants
 
-1. **Cross-family review per diff.** Every modified file is reviewed by at least one model family that didn't write it. Multi-lab PRs (such as `Opus` code with `Neon` docs) cross-review each lab's files without requiring redundant full-diff sweeps from every lab.
-2. **Adversarial review.** Brief every reviewer per `babysit` §Rounds to try to break the change, not summarize it, and to flag any added comment that lacks a solid one-line justification or belongs in code or an ADR instead. Failing tests written by a reviewer still go through triage. If a fixer thinks a test encodes the wrong requirement, it says so instead of blindly satisfying it.
+1. **Independent coverage.** Every changed file gets adversarial review from a family that didn't write it. Different families may cover different files. Inspect binary changes directly since the checker sets them aside.
+2. **Review the promise.** Use `babysit` §Rounds for the brief and §Triage for every finding, including a failing reviewer test. Give reviewers the primary spec so they can challenge a mistaken brief.
 3. **Verify checks on the synced head.** CI counts as green only on a synced head (`local SHA == PR headRefOid`) that you read directly. Before pushing, run checkpoint tests and the commands in the repo's `AGENTS.md`/`CLAUDE.md`. Leave remaining suites to CI only if pre-flight mapped the exact job and matrix, and run any skipped, path-filtered, or unreadable CI job locally before calling the head validated. If the repo has no CI, run everything locally (`land` still refuses `ci-unknown`).
 4. **Reproducible evidence per criterion.** Every acceptance criterion gets a verdict and a pointer in the PR evidence ledger that runs from the merged repo alone (a test, script, or committed artifact).
-5. **Converge on clean passes within the breaker.** Risk tier defaults to `standard`. `low` and `standard` converge on one clean cross-family adversarial pass. In T3 Code when `antigravity` is enabled, pair rounds 1 to 3 with `Gemini 4 Neon` in parallel as a third perspective (alongside narrow split lanes per `babysit` §Rounds). `high` requires two clean passes in a row from different seats, including a security seat (`Neon` counts as an independent lab alongside another cross-family reviewer). Every final pass must pass `scripts/review-check.mjs` with zero unaccounted or insufficient paths (`delegate` §3). Count fix batches against `babysit` §Rounds' breaker (3 on `low`, 5 otherwise) and apply the rounds 4 to 5 significance gate, journaling the running total after every batch. For optional early checkpoint review on multi-checkpoint runs, see `reference.md` §Early checkpoint review.
+5. **Clean review.** One clean cross-family pass for `low` and `standard` risk. Default to `standard`. For `high`, require two consecutive clean passes from different seats on that head, including a security reviewer. Each pass must cover the full pinned diff and pass `review-check.mjs` (`delegate` §3). Use `babysit` §Rounds for the shared limit. An early review can catch a bad premise but never counts as final coverage (`reference.md` §Early checkpoint review).
 6. **One writer per file.** Give concurrent writers disjoint file ownership and stage paths explicitly. Put uncommitted scratch in `<wt>/.flow-scratch/` (git-ignored and retired by `land`), never `/tmp`. Delegated T3 writers commit their own paths with `git -C <wt> commit -m "<msg>" -- <paths>`.
-7. **Route refusals cleanly.** Follow the charter's refusal rule on every judgment and security seat. Treat a null response as a refusal: retry across model families, and stop and report on a second null. Note any unavailable security seat in the final journal.
-8. **Verify seat reports against git.** Check every "done" or "blocked" report with `git -C <wt> log` and `git -C <wt> status`. Nudge stalled seats with verified state, and re-run a seat that fabricates twice on a stronger model or different lab. Snapshot the worktree with `tree-snapshot.mjs <wt>` before and after every read-only child (scouts, design passes, and reviews). For reviews, pin a detached review worktree under `.flow-worktrees/` and verify coverage from the reviewer's result file with `scripts/review-check.mjs` (`delegate` §3).
+7. **Missing results.** Follow the charter for refusals. A missing result leaves the work unverified. If you can't obtain a required review, suspend and say which check is missing.
+8. **Check the work.** Verify seat claims against `git -C <wt> log`, status and the relevant output. Snapshot before and after each read-only child. Use detached worktrees and result files for reviews (`delegate` §3).
 
 ## 6. Seats
 
-- **In T3 Code**, run cross-family children through `delegate_task` with `<flow-child>` alone on line 1, `role: "general"`, and an explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for `antigravity`, never `inherit`), and verify every review with `scripts/review-check.mjs` (`delegate`). Use native seats for same-family work when no cross-provider options are needed.
-- **In Claude Code**, `flow:implementer` writes and `flow:reader` scouts or reviews, managed with `SendMessage`, `TaskOutput`, and `TaskStop`.
-- **In Codex**, use native spawns (one per checkpoint), verify parent commits in git before starting dependents, and use `followup_task` with verified state on finished seats.
+Each seat gets a bounded assignment and no authority to add requirements.
+
+- **In T3 Code**, use `delegate` across families. Use native seats for same-family work when possible.
+- **In Claude Code**, use `flow:implementer` or `flow:reader`.
+- **In Codex**, use `followup_task` with verified state to resume a finished worker.
 
 ## 7. Tripwires
 
@@ -94,12 +93,10 @@ Each tripwire raises the risk tier by one step, triggers a seat and round rethin
 - Touching an unmentioned trust boundary (auth, parsing, shell/SQL/template construction, secrets) jumps the tier straight to **`high`**.
 - The diff grows past roughly 2× the planned file count.
 - Fix rounds keep churning on the same area even after re-triaging against the intended case.
-- Reviewers from two families strongly disagree on the same code. In T3 Code with `antigravity` enabled, bring in `Gemini 4 Neon` cold as a third-lab tie-breaker before escalating to the user.
+- Reviewers from two families strongly disagree on the same code. Settle the disputed premise with a targeted check or an independent tie-breaker.
 
 ## 8. Forks and escalation
 
-Escalate only genuinely user-owned decisions: two defensible designs, a contested finding that changes risk posture, or a scope question the issue doesn't settle.
+Own reversible implementation choices. Journal significant ones and their reasons. Ask before changing the approved scope, supported behavior, product direction or trust model. A reviewer's agreement can't authorize who may reach a resource or what an unattended tool may publish.
 
-- **Optional forks.** Remedies that expand approved responsibility, supported behavior, or trust posture are never optional, so ask first. Otherwise ask if you can get an answer in-turn. If asking would end the turn, make the call, journal `fork guessed` (naming the rejected option and why), and continue.
-- **Trust-model forks.** Questions about who can reach what, unattended read or publish authority, or security posture always go to the user, because reviewers tend to ratify a coherent guess instead of challenging it. If asking would end the turn, take the conservative option, journal it, label `needs-human`, and suspend.
-- **Escalate early.** Label blocking missing info `needs-info` as soon as you hit it instead of guessing. Every `needs-info`, `needs-human`, trust-fork, or breaker stop follows `reference.md` §Suspending in order.
+Use `needs-info` for missing requirements and `needs-human` for authority, contested risk or an exhausted fix budget with unresolved work. If a user decision would end the turn, suspend before asking. Follow `reference.md` §Suspending for every blocking exit.

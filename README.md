@@ -32,13 +32,15 @@ node plugins/flow/scripts/install-agy.mjs --ref <sha> --plugins-json ~/.t3/userd
 
 ## flow
 
-**flow** is my attempt at an agentic development framework: a charter, four stage skills, a set of hooks, and small executors across Claude Code, Codex, and Antigravity (agy).
+Flow keeps the four PR stages across Claude Code, Codex and Antigravity. You decide what to build and when it can merge. The agent decides how to investigate, implement and prove it.
 
-It's by no means perfect, but generally produces code I can live with.
+### What the agent sees
 
-The charter defines *how* we work together. A `SessionStart` hook prints it into every session on all three hosts. It is one file split by a marker line. Everything above the marker is for the orchestrator only, everything below the marker are the rules a seat (subagent or delegated child) follows.
+The [charter](plugins/flow/charter/charter.md) gives the lead agent its authority and a few starting model picks. Everyone gets the working rules and one sentence from each [principle](plugins/flow/principles/). Each sentence stands on its own. Open the file when the example would help. The startup hook builds that list from the headings, so a new principle needs one file.
 
-The orchestrator (whichever model the session was launched with) picks the model and effort for every seat from the charter's rankings table, and decides what to spend where instead of running a hard-coded pipeline. The stages describe the shape of the seat they want and leave the choice where the context is. The agent scoring table idea is stolen from @Theo.
+Suppose a user closes a tab while a confirmation is open. The next tab slides into the same spot. [Revalidate before acting](plugins/flow/principles/revalidate-before-acting.md) asks what the user actually approved. A writer can bind the confirmation to a file and revision. A reviewer can change the tabs before clicking and check which file changed. The same question applies to a worker whose lease expired during a write.
+
+The agent can handle a small change itself or bring in help for a specific question. Independent review still crosses model families. The [benchmark table](plugins/flow/skills/rank-models/reference.md) lives with the ranking skill. Credit to @Theo for the idea.
 
 ### Cross-family delegation in T3 Code
 
@@ -47,7 +49,7 @@ Inside T3 Code, Claude Code, Codex, and Antigravity (Gemini) orchestrators can e
 - Every delegated child gets the Seat Contract (through `T3CODE_THREAD_ID` at `SessionStart` on Claude and Antigravity, and through a `<flow-child>` marker on line 1 at `UserPromptSubmit` on Codex).
 - Flow's child guard (`hooks/scripts/child-guard.mjs` on Claude and Codex, `hooks/scripts/agy-guard.mjs` on Antigravity) holds delegated children to read-only T3/Context7 MCP tools and blocks spawns, human questions, `git push`, `gh` writes, and model CLIs.
 - Flow's parent guard requires `<flow-child>` on line 1, `role: "general"`, and an explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for Antigravity, never `inherit`) on every `delegate_task` call.
-- Code reviews run in a detached worktree at a pinned commit and write a JSON result file checked by `scripts/review-check.mjs`.
+- Code reviews run in a detached worktree. [The checker](plugins/flow/scripts/review-check.mjs) validates the pinned range, reported coverage and [finding format](plugins/flow/skills/delegate/SKILL.md). The reviewer names the promise, the caller and sequence that break it, the consequence and the evidence. The lead checks the claim independently.
 
 Outside T3 Code, Claude Code and Codex keep the charter, the guards, native same-family seats, and every executor; stages that require cross-family review stop before claiming and say to run in T3.
 
@@ -55,9 +57,9 @@ Outside T3 Code, Claude Code and Codex keep the charter, the guards, native same
 
 `prep` (`/flow:prep` on Claude Code) is the front door. It turns an issue or a free-text idea into a `ready-for-agent` spec, and GitHub issues can **only** be created here. It uses the grilling skills and codebase analysis to size the problem, write ADRs, and define acceptance criteria, each naming the **evidence** that satisfies it.
 
-`issue` (`/flow:issue`) is the automated part. The orchestrator claims the issue, spins up seats for code design and implementation, and, most importantly, produces the evidence. Whichever family wrote a diff, the other family reviews it adversarially before it ships. A criterion is signed off only by a specific test, Actions log entry, screenshot, or end-to-end Playwright test.
+`issue` (`/flow:issue`) is the automated part. The orchestrator claims the issue, chooses how to split the work and produces the evidence. Whichever family wrote a diff, the other family reviews it adversarially before it ships. A criterion is signed off only by a specific test, Actions log entry, screenshot, or end-to-end Playwright test.
 
-`babysit` (`/flow:babysit`) watches the pushed PR through external review and CI. It fixes each finding or rejects it with a reason, answers every thread, and keeps the branch rebased until everything is green. A finished `issue` automatically calls `babysit`.
+`babysit` (`/flow:babysit`) watches the pushed PR through external review and CI. A finished `issue` hands off here automatically. Gather all available feedback before editing. Group reports by cause, answer each thread and reopen a decision only when the evidence changes. Early reviews, `issue` and `babysit` share three fix batches. Review the last batch and stop for the user if a defect remains. A clean first pass is enough at ordinary risk.
 
 `land` (`/flow:land`) is the human gate and the only merge path. One executor reads the live PR state (every check, the base branch's known flakes, every review thread, stacking, how far the head is behind the default branch, auto-merge arming) and squash-merges. Then the stage closes any linked issues, cleans up, and surveys what is up next.
 
@@ -66,11 +68,12 @@ Outside T3 Code, Claude Code and Codex keep the charter, the guards, native same
 Two supporting skills sit outside the pipeline:
 
 - [`hillclimb`](plugins/flow/skills/hillclimb/SKILL.md) agrees a workload, benchmark, target and constraints with you. It tries independent hypotheses in parallel and measures them one at a time. It keeps every attempt on a local branch, rejected ones included, and delivers a reviewed local branch. Pushing or opening a PR needs your go-ahead.
-- [`rank-models`](plugins/flow/skills/rank-models/SKILL.md) rewrites the charter's `## Models` section when a new model is released from Artificial Analysis's Terminal-Bench run and Cognition's FrontierCode. 
+- [`rank-models`](plugins/flow/skills/rank-models/SKILL.md) refreshes the reference table and updates the starting picks in the charter.
 
 | Path | What's there |
 |---|---|
-| `plugins/flow/charter/charter.md` | The engineering charter. |
+| `plugins/flow/charter/charter.md` | The engineering charter and role split. |
+| `plugins/flow/principles/` | One decision per heading, with examples in the file. |
 | `plugins/flow/skills/{prep,issue,babysit,land}/` | One `SKILL.md` per stage, and the invocation on all hosts. |
 | `plugins/flow/skills/chain/` | `chain`, which runs several issues through the stages in T3 Code: independent ones at once, and each dependent after its parents land. |
 | `plugins/flow/claude/agents/` | Claude-only native seats: `implementer` (writes, cannot spawn) and `reader` (reads and runs commands, no edit tools). The orchestrator picks the model at spawn. |

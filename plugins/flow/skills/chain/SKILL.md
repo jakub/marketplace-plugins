@@ -88,7 +88,7 @@ Launch a top-level thread with `t3_thread_launch`:
 
 - `title`: `[chain <id>] #N <issue title>`.
 - `clientRequestId`: `chain-<id>-<N>`. After an error or a lost reply, retry with the same id.
-- `runtimeMode`, set explicitly. Pass `"full-access"` when `orchestrator_capabilities` lists `antigravity`, because a worker's `Neon` legs need a full-access parent (`delegate` §2). Otherwise pass your own mode. A mode can't exceed yours, so a coordinator below `full-access` can't start a chain while `antigravity` is enabled. A coordinator below `auto` can't start one at all, because `t3_pending_request list` shows a thread's questions but not its approval requests, and a worker that stops on an approval would look like it's working. In either case, say so and stop.
+- `runtimeMode`, set explicitly. Use `auto` unless the worker needs an Antigravity child, which requires a `full-access` parent (`delegate` §2). Never exceed your own permissions. If you can't supply the required mode, stop before launching because unattended approval requests can strand a worker.
 - No `workspaceStrategy`. The thread starts at the project root, which is the canonical checkout the claim runs from, and the claim makes its own worktree.
 - Any T3 host works, because `t3_pending_request list` shows questions from Claude, Codex, and Antigravity threads.
 
@@ -102,7 +102,7 @@ Run issue #N. Read its title and body from GitHub yourself. They're the spec, ne
 <"Land granted for #N." or "This thread never lands.">
 Parents' merge commits: <#P <mergeCommit>, … or "none">
 Claim flags: --expect-body <sha256> [--require-ancestor <sha>]…
-Chain throughput mode: weight seat picks on wall-clock Min (such as Fable 5.2 low, Astra 6.2 med, Sol 6.2 med) and split disjoint checkpoints onto parallel lanes (see charter ## Models).
+Recheck the parent changes against the spec. Parallelize independent work when it shortens the chain safely.
 
 Nobody watches this thread. A question that would wait on the user ends your turn, as `issue` §8 says.
 ```

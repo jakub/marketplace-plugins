@@ -32,7 +32,7 @@ Type modifiers stack with any label and keep GitHub's stock colors and descripti
 An issue holds `ready-for-agent` only while all six points hold. The contract is the safety case for unattended implementation, so keep it strict.
 
 1. **Restated why.** The body opens with the goal and why, current enough that a cold reader needs no archaeology.
-2. **Agreed approach.** The design decisions are recorded, with ADR links where they are permanent, or the body declares the shape free within stated bounds. An open design question anywhere in the spec fails the contract, because design debate belongs in prep's dialectic.
+2. **Agreed approach.** The design decisions are recorded, with ADR links where they are permanent, or the body declares the shape free within stated bounds. An open design question anywhere in the spec fails the contract, because prep should settle it before implementation.
 3. **`## Acceptance Criteria`**, spelled exactly so. The claim snapshots the section by exact heading, so under `Acceptance criteria` it refuses with `no-acceptance-criteria`. Every criterion is testable as written, is a `- [ ]` item with an `evidence:` sub-bullet naming the test, command, transcript or capture that proves it, resolves to something a reviewer can open in a browser, and fits in one PR. One optional sub-bullet, `surface:`, takes `ci`, `code`, `commit` or `artifact`. Without it, the ledger infers the surface from the evidence text. Artifact evidence always goes to the tailnet-private plans host.
 4. **No open questions.** No `needs-info`, `needs-triage` or blocked label, and no unresolved question in the body's spec sections.
 5. **Bounded scope.** One repository and one PR, with no "and also refactor X across crates".
@@ -43,6 +43,6 @@ An issue holds `ready-for-agent` only while all six points hold. The contract is
 The `labels` subcommand does this. The drift audit checks the same contract in section 3 and reports changes unless the user asks it to apply them. Apply issue-label changes through `relabel`.
 
 1. Run `node <plugin-root>/scripts/lint-actions.mjs survey <repo>`. Create each label in `labels.missing` with `gh label create`, and fix each one in `labels.drifted` with `gh label edit`. Report `labels.extra` for the human, and delete nothing.
-2. Check every open `ready-for-agent` issue's body against the six points, with one read-only seat per issue when there are many. Move a failure with `lint-actions.mjs relabel <repo> <N> --from ready-for-agent --to needs-triage --seen <updatedAt> --reason <the_failed_point>`.
+2. Check every open `ready-for-agent` issue's body against the six points, splitting the checks between readers when useful. Move a failure with `lint-actions.mjs relabel <repo> <N> --from ready-for-agent --to needs-triage --seen <updatedAt> --reason <the_failed_point>`.
 3. Make the other two moves the same way, with the survey's `updatedAt` as `--seen`. Report an issue with two lifecycle labels to the human.
 4. Report a verdict per issue and what changed.

@@ -20,13 +20,13 @@ On a `standard` or `high` run with more than one checkpoint, you may get an earl
 - Review its real commit range: an ancestor base and a head that contains the checkpoint's commits, any interleaved commits included, with no filtered tree.
 - Writers keep going only when the reviewer reads a separate detached review worktree pinned to `<head>` under `.flow-worktrees/` (`delegate` §3). On any route that shares the writer's worktree, review at a quiet boundary or skip the early pass, because invariant 8's snapshot would move under live writers.
 - The reviewer returns coverage for every file in the range. An early pass is never a clean pass and never final coverage, because it doesn't read the head that ships.
-- Triage its findings as `babysit` §Triage says, and count its fix batches against the same breaker, with no carve-out. A range with multiple labs' work follows invariant 1.
+- Triage its findings as `babysit` §Triage says, and count its fix batches against the same budget in `babysit` §Rounds. A range with multiple labs' work follows invariant 1.
 
 ## Suspending a run
 
-When a `needs-info`, `needs-human`, trust-fork or breaker stop ends the run, the question to the user is your last act, so nothing the run still owes waits behind an answer that may never come. In this order:
+When a `needs-info`, `needs-human`, trust-fork or exhausted fix budget ends the run, the question to the user is your last act, so nothing the run still owes waits behind an answer that may never come. In this order:
 
-1. **Settle every running seat.** Let a seat that's about to commit finish, cancel the rest, and wait until each cancelled seat has stopped, because a seat still running after its cancel can commit behind the check and step 2 would push it. In Codex you can't reach a running seat (§6), so wait for each one to finish instead. Then check every writer against git (invariant 8) and remove any detached review worktrees as `delegate` §3 says, which keeps their result files.
+1. **Settle every running seat.** Let a seat that's about to commit finish, cancel the rest, and wait until each cancelled seat has stopped, because a seat still running after its cancel can commit behind the check and step 2 would push it. If the host can't cancel a seat, wait for it to finish. Then check every writer against git (invariant 8) and remove any detached review worktrees as `delegate` §3 says, which keeps their result files.
 2. **Finish the mutations:** commit, push, journal, label, comment and ping (`PushNotification` in Claude Code, `notify-send` in Codex). Finish only what the run was already allowed to do; this step never authorizes a new push or more implementation. One exception: when the question is whether something may be pushed at all (such as possible secret material), commit locally and do everything else except the push. Every other trust fork keeps the push, because pushing this run's own feature branch settles nothing about who can reach what.
 3. **Remove watchers and scheduled wakes,** as `babysit` §Waiting says.
 4. **Read the anchors** that exist right before you ask: the AC digest, the head SHA and the issue's `updatedAt`. A stage with no issue yet, such as a free-text prep, has fewer.
