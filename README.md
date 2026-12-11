@@ -35,6 +35,8 @@ Ask for an issue, a PR description, a review reply, documentation, or a decision
 
 The guides follow one change through four questions. [What broke for the second account?](plugins/writing/skills/technical-writing/guides/issues.md) [What should I check before merging?](plugins/writing/skills/technical-writing/guides/pull-requests.md) [How do I use that account?](plugins/writing/skills/technical-writing/guides/documentation.md) [Why do we trust the registry?](plugins/writing/skills/technical-writing/guides/decisions.md)
 
+Writing works on its own. When installed alongside Flow, it helps `prep` draft issues and decisions, `issue` explain a PR, and `babysit` answer review comments. Flow owns the required fields, evidence, and permission to publish. Without writing, those stages draft the text themselves.
+
 ## flow
 
 Flow keeps the four PR stages across Claude Code, Codex and Antigravity. You decide what to build and when it can merge. The agent decides how to investigate, implement and prove it.

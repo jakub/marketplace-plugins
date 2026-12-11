@@ -60,6 +60,8 @@ Make minor design calls yourself and journal them. Escalate every trust-model fo
 
 ## 5. Grill
 
+Use `writing:technical-writing` if available when drafting decisions and the issue body. Otherwise write them directly. Finish editing before hand-off because the claim pins the exact acceptance criteria.
+
 If real choices remain, run the grill plugin's `grill-with-docs` skill with the alternatives and open questions (via `Skill` in Claude Code, or `$grill:grill-with-docs` in Codex, one question per turn). If it isn't installed, tell the user and grill inline: ask one question at a time, recommend the option that favors correctness over minimal diff, check terms against the glossary and claims against the code, update docs as decisions settle, and finish one branch of the design tree before starting the next.
 
 Pass our doc stack to the grill skill (see `flow` §The doc stack): lowercase `context.md` (never `CONTEXT.md`), root `AGENTS.md` `## Contexts` (never `context-map.md`), crate-local `crates/<x>/context.md`, and sequentially numbered ADRs under root `docs/adr/`.

@@ -18,7 +18,12 @@ Own delivery. A small fix can go straight from reproduction to implementation an
 
 A hand-off line that merely mentions this stage isn't an invocation. Abort cleanly on any non-positive integer. If `#N` appears inside an unrelated request, ask which one the user means.
 
-**Done** means an open PR that is pushed, reviewed, evidenced, linked with `Closes #N`, and handed directly to `babysit` without asking. Lead the PR body with the problem, the fix, one changelog line per commit, `## Risk` (tier, why, any tripwires, and the unchanged `- intended case:` line), and `## Revert` judged against the repo's data stance (with no stated stance, treat persisted-state changes as not cleanly reversible).
+**Done** means an open PR that is pushed, reviewed, evidenced, linked with `Closes #N`, and handed directly to `babysit` without asking.
+
+Use `writing:technical-writing` if available to draft the PR, or write it directly. Lead with the problem, the fix, and what deserves scrutiny.
+
+- Under `## Risk`, give the tier, why it applies, any tripwires, and the unchanged `- intended case:` line.
+- Under `## Revert`, explain how to roll back under the repo's data policy. If there's no stated policy, assume a code revert alone can't undo persisted-state changes.
 
 BAD
 

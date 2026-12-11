@@ -27,6 +27,8 @@ Start with the approved task, the original acceptance criteria, existing support
 
 **Spend a fix only on a broken promise.** Verify runtime claims at the pinned entry point with realistic input and guards intact. Inspect any proposed probe first. Reproduce it safely or write your own. For a race, check whether ordinary events can overlap and how recovery works. A rare ordering can still lose data. Weigh the harm of leaving it alone against the risk of the patch. Treat `severity`, `in_scope` and `basis` as claims. Follow `reference.md` §Triage edge cases for inconclusive checks, exclusions and repeated reports.
 
+Once you've decided how to handle a finding, use `writing:technical-writing` if available for substantive replies. Otherwise draft them directly. Keep the decision and its evidence intact.
+
 Every finding ends in one of three states:
 
 - **Fixed.** A real failure reachable in the intended case that breaks promised behavior. Add a regression test that fails pre-fix for the claimed reason (except on docs or design changes), cite the commit and test in the reply, and resolve.
