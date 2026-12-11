@@ -600,6 +600,9 @@ console.log('\nslots, claims, early starts, dead parents and moved bodies')
 }
 {
   const w = makeWorld()
+  const partial = run(w, freshState({ issues: { 3: issue(3), 4: issue(4) } }), { request: '#3; #4', confirmed: `3:${sha256(bodyOf(3))}` })
+  check('a ready issue omitted from --confirmed waits for consent instead of taking a launch slot',
+    node(partial, 3)?.next === 'launch' && pick(node(partial, 4), ['state', 'reason', 'next']) === JSON.stringify({ state: 'waiting', reason: 'unconfirmed', next: 'wait' }), show(partial))
   const st = forkJoin(w)
   const moved = run(w, st, { request: FORK_JOIN, confirmed: `3:${sha256('the body the user confirmed')}` })
   check('a dependent still waiting on a parent says waits-on, even when its body moved too', node(moved, 3)?.reason === 'waits-on', show(moved))

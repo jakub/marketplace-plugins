@@ -67,8 +67,8 @@
 //                   login's line counts for nothing.
 //   running         an open candidate, a run branch, or in-progress.
 //   claiming        a claim tag and no branch.
-//   waiting         some parent hasn't landed (reason waits-on), or the body digests differently
-//                   from its --confirmed value (body-moved), which the claim would refuse anyway.
+//   waiting         a parent hasn't landed (waits-on), the confirmed body has changed (body-moved),
+//                   or --confirmed omitted this otherwise ready issue (unconfirmed).
 //   ready           none of the above, and the issue passes the claim's readiness and criteria
 //                   checks. One that fails them here, which only a confirmed chain can reach,
 //                   reads unknown with the claim's reason (not-ready, no-acceptance-criteria),
@@ -470,6 +470,7 @@ export function chainLedger({ argv, cwd, env = process.env, runGh }) {
       const wrong = readinessOf(n, fact.raw) ?? (acceptanceCriteria(fact.raw.body) === null
         ? { reason: 'no-acceptance-criteria', detail: `issue #${n} has no "## Acceptance Criteria" line with anything under it` } : null)
       if (wrong !== null) { state = 'unknown'; reason = wrong.reason; why.set(n, wrong.detail) }
+      else if (confirmedArg !== null && !confirmed.has(n)) { state = 'waiting'; reason = 'unconfirmed' }
     }
     const pv = fact.candidate
     return {
