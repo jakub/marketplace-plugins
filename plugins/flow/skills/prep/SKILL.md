@@ -29,6 +29,8 @@ If an open match exists, recommend adopting it and switch to it only if the user
 
 Find the behavior the user wants to change. Check callers, tests, prior decisions and similar work. Tell the user what you found and what remains open. For a small change, do this yourself. Bring in readers for independent questions they can answer better or in parallel.
 
+If the target looks arbitrary, read [question the ceiling](../../principles/question-the-ceiling.md). Look for a baseline in a trace, a benchmark or a real example. If the user keeps doing this by hand, consider what would let them skip the work next time.
+
 Compare `tree-snapshot.mjs` before and after scouting, before you make any edits. If the tree moved, stop and identify the changes. Note untracked nested repos in the journal. Keep scouts and design seats read-only, check their snapshots per `delegate` §3 and give them the primary material. A proposal is evidence to weigh, never permission to change the repo.
 
 - **In T3 Code**, use `delegate` for cross-family work, including the Codex trust check before any Codex child.
@@ -67,6 +69,8 @@ Pass our doc stack to the grill skill (see `flow` §The doc stack): lowercase `c
 Write a `## Acceptance Criteria` section using that exact heading. The claim script matches it literally and refuses the claim with `no-acceptance-criteria` if the casing differs.
 
 For behavior changes, name the user action, its lasting effect and the failure case most likely to give a false sense of success. Every criterion must be testable as written, fit inside one PR, and name its evidence (a link, a CI test, a file and line in the diff, or a committed or published capture such as a screenshot or video).
+
+For a measurable improvement, agree on the workload, what must stay true and how someone else can reproduce the comparison. If the baseline is unknown, make measuring it the first checkpoint. If results vary, repeat the runs and report the spread.
 
 BAD
 
@@ -107,7 +111,7 @@ If the criteria or risk tier reveal that the work should split, follow step 3's 
 ## 7. Finalize
 
 1. **Docs.** If the repo keeps a design record (`context.md`, `docs/adr/`, or whatever its instructions specify), commit the grill's doc updates to `main` in one `docs(...)` commit and push. Otherwise skip this step and note why in the journal. If any path the grill edited was already dirty at the post-scout snapshot, stop and ask rather than mixing changes. Stage only the grill's paths by name, and stop if `git status --porcelain` shows anything else changed since that snapshot.
-2. **Spec.** Update the issue body with the hardened spec: goal and motivation, context, agreed approach, key decisions with ADR links, and acceptance criteria. In free-text mode, or for a late split's new slice (step 3), create the issue with `FLOW_SANCTION=prep gh issue create ...`, the only command that carries that sanction.
+2. **Spec.** Update the issue body for the engineer who picks this up without the conversation. Open with who's affected and what they should be able to do. Include the context, agreed approach, key decisions with ADR links and acceptance criteria. In free-text mode, or for a late split's new slice (step 3), create the issue with `FLOW_SANCTION=prep gh issue create ...`, the only command that carries that sanction.
 3. **Journal.** Post one journal comment with the synthesized design, the trail of decisions, and the "considered, not adopted" list. Because step 2 wrote the issue body before this comment existed, update the `## Risk` authority link to point to the comment quoting the user's answer verbatim (this comment, unless an earlier journal comment already has it).
 4. **Blocked issues.** If missing information can only come from the user or an external party, or if an unchecked premise would decide the design (step 4), add `needs-info`, post the questions, and stop per `issue` §8's "Suspending" protocol so `ready-for-agent` stays off a blocked issue.
 5. **Label.** Check the issue against `label-contract.md` in the `flow` skill. Add `ready-for-agent` and remove `needs-triage`, `agent-found`, and `needs-info`.

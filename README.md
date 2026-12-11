@@ -28,7 +28,6 @@ node plugins/flow/scripts/install-agy.mjs --ref <sha> --plugins-json ~/.t3/userd
 | **council** | `council@jakub` | Say "council" and the session brings in three reviewers, one strong model from each of three providers at high effort, scores each round out of 10, fixes what it agrees with and re-reviews until all three are satisfied. Results go in the PR description. Vendored from [Theo Browne's tstack](https://github.com/t3dotgg/tstack) (MIT). |
 | **gripe** | `gripe@jakub` | A circular filing cabinet for the agents. If they hit friction during a task, repeat errors, or are just unhappy about something, they're encouraged to file a gripe, or where possible, a Claude or Codex hook does it for them. |
 | **plans** | `plans@jakub` | Three skills for HTML output. <br><br>`show` picks where a visual goes: a Sketch in chat, an Inline render in the T3 thread, or a published Document.<br><br>`doc` writes explainer pages, such as plans, reviews and reports, in a technical-drawing look, with optional questions that return one markdown response, then builds and browser-checks them.<br><br>`publish` drives the [`plans`](https://github.com/jakub/plans) CLI to publish  artifacts on a self-hosted `plansd` server, under one delivery policy.<br><br>`publish` needs the `plans` CLI (`go install github.com/jakub/plans/cmd/plans@latest`), an API URL and token you configure yourself (there is no default server), and Node for `doc`, plus Chromium for its browser checks. |
-| **ambition** | `ambition@jakub` | An ambition pass before a task starts. It probes the repo for real baselines and instruments, finds the outcome behind the literal ask, the expert's method and a hard numeric target, techniques from other fields plus a red team, and a check the executor can't grade itself. It ends with the task rewritten as a self-contained prompt and stops for a go-ahead.<br><br>Run it as `/ambition:ambition <task>` -- model invocation rarely fires on its own, because "be more ambitious" looks answerable without the skill. Distilled from [Felix Rieseberg's essay](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/). |
 
 ## flow
 
@@ -56,6 +55,8 @@ Outside T3 Code, Claude Code and Codex keep the charter, the guards, native same
 ### The stages
 
 `prep` (`/flow:prep` on Claude Code) is the front door. It turns an issue or a free-text idea into a `ready-for-agent` spec, and GitHub issues can **only** be created here. It uses the grilling skills and codebase analysis to size the problem, write ADRs, and define acceptance criteria, each naming the **evidence** that satisfies it.
+
+When a target looks like a guess, prep asks [what sets the ceiling](plugins/flow/principles/question-the-ceiling.md). A trace can tell you whether shaving a second off a five-second page load leaves most of the improvement on the table. Inspired by [Felix Rieseberg's essay](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/).
 
 `issue` (`/flow:issue`) is the automated part. The orchestrator claims the issue, chooses how to split the work and produces the evidence. Whichever family wrote a diff, the other family reviews it adversarially before it ships. A criterion is signed off only by a specific test, Actions log entry, screenshot, or end-to-end Playwright test.
 
