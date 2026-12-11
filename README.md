@@ -32,7 +32,7 @@ The installer above pins Flow to a commit. For the writing and plans skills, add
 
 | Plugin | Install | What it is |
 |---|---|---|
-| **flow** | `flow@jakub` | My main agentic development process, in four stages: `prep` (scope, design, refine) → `issue` (hands-off all the way to a locally reviewed, evidenced PR) → `babysit` (watch CI and code review bots until green) → `land` (final checks and a pinned squash merge). |
+| **flow** | `flow@jakub` | Plan a change with `prep`, open a reviewed PR with `issue`, handle feedback with `babysit` and merge with `land`. |
 | **grill** | `grill@jakub` | Used by `prep` to hammer out the issue design. Vendored from [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT). |
 | **writing** | `writing@jakub` | [Technical writing](plugins/writing/skills/technical-writing/SKILL.md) for issues, PRs, review replies, docs, and decisions. Inspired by [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack). |
 | **council** | `council@jakub` | Say "council" and the session brings in three reviewers, one strong model from each of three providers at high effort, scores each round out of 10, fixes what it agrees with and re-reviews until all three are satisfied. Results go in the PR description. Vendored from [Theo Browne's tstack](https://github.com/t3dotgg/tstack) (MIT). |
@@ -66,21 +66,23 @@ Inside T3 Code, Claude Code, Codex, and Antigravity (Gemini) orchestrators can e
 - Every delegated child gets the Seat Contract (through `T3CODE_THREAD_ID` at `SessionStart` on Claude and Antigravity, and through a `<flow-child>` marker on line 1 at `UserPromptSubmit` on Codex).
 - Flow's child guard (`hooks/scripts/child-guard.mjs` on Claude and Codex, `hooks/scripts/agy-guard.mjs` on Antigravity) holds delegated children to read-only T3/Context7 MCP tools and blocks spawns, human questions, `git push`, `gh` writes, and model CLIs.
 - Flow's parent guard requires `<flow-child>` on line 1, `role: "general"`, and an explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for every registered local Antigravity account, never `inherit`) on every `delegate_task` call.
-- Code reviews run in a detached worktree. [The checker](plugins/flow/scripts/review-check.mjs) validates the pinned range, reported coverage and [finding format](plugins/flow/skills/delegate/SKILL.md). The reviewer names the promise, the caller and sequence that break it, the consequence and the evidence. The lead checks the claim independently.
+- Code reviews run in a detached worktree. [The checker](plugins/flow/scripts/review-check.mjs) validates the pinned range, reported coverage and [finding format](plugins/flow/skills/delegate/review.md). The reviewer names the promise, the caller and sequence that break it, the consequence and the evidence. The lead checks the claim independently.
 
 Outside T3 Code, Claude Code and Codex keep the charter, the guards, native same-family seats, and every executor; stages that require cross-family review stop before claiming and say to run in T3.
 
 ### The stages
 
-`prep` (`/flow:prep` on Claude Code) is the front door. It turns an issue or a free-text idea into a `ready-for-agent` spec, and GitHub issues can **only** be created here. It uses the grilling skills and codebase analysis to size the problem, write ADRs, and define acceptance criteria, each naming the **evidence** that satisfies it.
+[`prep`](plugins/flow/skills/prep/SKILL.md) turns an idea or existing issue into a `ready-for-agent` spec. It records design decisions and names the evidence for each acceptance criterion.
 
 When a target looks like a guess, prep asks [what sets the ceiling](plugins/flow/principles/question-the-ceiling.md). A trace can tell you whether shaving a second off a five-second page load leaves most of the improvement on the table. Inspired by [Felix Rieseberg's essay](https://felixrieseberg.com/how-to-be-more-ambitious-a-tutorial-for-humans-with-models/).
 
-`issue` (`/flow:issue`) is the automated part. The orchestrator claims the issue, chooses how to split the work and produces the evidence. Whichever family wrote a diff, the other family reviews it adversarially before it ships. A criterion is signed off only by a specific test, Actions log entry, screenshot, or end-to-end Playwright test.
+[`issue`](plugins/flow/skills/issue/SKILL.md) claims the issue, implements the change and opens a PR. Each changed file gets an independent review from a different model family than its writer. The PR pairs each criterion with a repeatable check and a link to the result.
 
-`babysit` (`/flow:babysit`) watches the pushed PR through external review and CI. A finished `issue` hands off here automatically. Gather all available feedback before editing. Group reports by cause, answer each thread and reopen a decision only when the evidence changes. Early reviews, `issue` and `babysit` share three fix batches. Review the last batch and stop for the user if a defect remains. A clean first pass is enough at ordinary risk.
+[`babysit`](plugins/flow/skills/babysit/SKILL.md) watches the pushed PR through external review and CI. A finished `issue` hands off here automatically. Gather all available feedback before editing. Group reports by cause, answer each thread and reopen a decision only when the evidence changes. Early reviews, `issue` and `babysit` share three fix batches. Review the last batch and stop for the user if a defect remains. A clean first pass is enough at ordinary risk.
 
-`land` (`/flow:land`) is the human gate and the only merge path. One executor reads the live PR state (every check, the base branch's known flakes, every review thread, stacking, how far the head is behind the default branch, auto-merge arming) and squash-merges. Then the stage closes any linked issues, cleans up, and surveys what is up next.
+[`land`](plugins/flow/skills/land/SKILL.md) merges a PR only when you ask directly or grant permission for that issue in a [chain](plugins/flow/skills/chain/SKILL.md). One command checks the live PR and squash-merges the pinned change. Flow then checks linked issues, retires the worktree and flags any dependent PRs. If the PR includes a follow-up draft, you decide whether to file it.
+
+In Claude Code, invoke a stage by name, for example `/flow:prep 42`. On any host you can ask in plain language.
 
 ---
 
@@ -99,7 +101,7 @@ Two supporting skills sit outside the pipeline:
 | `plugins/flow/scripts/` | The executors (`issue-claim`, `land-merge`, `lint-actions`, `codex-trust`, `install-agy`, `evidence-push`) and helpers (`review-check`, `chain-ledger`, `markup`, `tree-snapshot`). |
 | `plugins/flow/hooks/`, `plugins/flow/hooks.json` | Charter injection, plus the no-backlog, git, publication, merge, protected-file, child, and parent guards across Claude (`hooks/claude.json`), Codex (`hooks/codex.json`), and Antigravity (root `hooks.json`). |
 | `plugins/flow/skills/flow/` | The `flow` skill's `setup`, `drift`, `labels` and `charter` subcommands, the label contract, and the repository templates. |
-| `plugins/flow/skills/delegate/` | The T3 `delegate_task` recipe, per-host tool table, Antigravity hook facts, and Codex trust setup. |
+| `plugins/flow/skills/delegate/` | T3 delegation, [pinned reviews](plugins/flow/skills/delegate/review.md), guard diagnostics and Codex hook trust. |
 
 flow works best when the global `~/.claude/CLAUDE.md` carries only persona and interaction preferences, and all engineering doctrine arrives through the charter. 
 

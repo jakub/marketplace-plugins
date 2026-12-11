@@ -1,30 +1,20 @@
-# <project> - agent operating notes
+# <project>
 
-<!-- template: keep the whole file ≤ ~40 lines. It answers "how do I operate HERE";
-     the flow charter answers "how do we work"; don't duplicate the charter. -->
+<What the project does and what you're building now.>
 
-<one paragraph: what this project is and its current phase.>
+## Working here
 
-## Read next (when relevant)
+- <Commands to build, test and verify a change.>
+- <Where to run tests and which environments belong to the user.>
+- <Project rules a new contributor might miss, such as how to regenerate code.>
 
-- `context.md` - the root domain glossary (cross-cutting ontology only); terms in it are
-  important, use them precisely.
-- `docs/adr/` - decision records; check before re-litigating architecture.
-- <crate/module domain files, if any: `crates/<x>/AGENTS.md`>
+## Read next
+
+- `context.md` defines terms shared across modules.
+- `docs/adr/` records design decisions and their rationale.
 
 ## Contexts
 
-<!-- This section IS the context map - that's why no context-map.md exists. List every
-     crate/module carrying its own context.md slice, one line each, with the relationship
-     to its neighbours where it isn't obvious. Delete the section in single-context repos. -->
+<!-- Omit this section if the root glossary covers the whole project. -->
 
-- `crates/<x>/context.md` - <what this context owns, in one clause>
-- `crates/<y>/context.md` - <…>
-
-<relationships worth stating: which context emits what the other consumes, shared types.>
-
-## Operating notes
-
-- Build/test: <the commands that matter, e.g. `cargo nextest run --workspace`>
-- Environments: test (agent-owned) / dev (user-local) / <prod tier + its rules>
-- <the 3-5 invariants that bite: DB conventions, feature-flag rules, codegen steps…>
+- `crates/<x>/context.md` covers <what this module owns and what it supplies to others>.
