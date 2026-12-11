@@ -18,6 +18,16 @@ node plugins/flow/scripts/install-agy.mjs --ref <sha> --plugins-json ~/.t3/userd
 # A link at that path to ~/.gemini/config/plugins.json works in place of the second install.
 ```
 
+Claude Code and Codex use the relative paths in `.claude-plugin/marketplace.json`. Antigravity's marketplace validator expects URL sources. For local installs, check each native plugin directory directly.
+
+```bash
+for manifest in plugins/*/.antigravity-plugin/plugin.json; do
+  agy plugin validate --strict "${manifest%/.antigravity-plugin/plugin.json}" || exit 1
+done
+```
+
+The installer above pins Flow to a commit. For the writing and plans skills, add the absolute path to this checkout's `plugins` directory as an entry in `~/.gemini/config/plugins.json` with `"include_only": ["writing", "plans"]`. That filter keeps the checkout's copy of Flow from loading alongside the pinned one. Each T3 Antigravity account has its own config directory. Link its `plugins.json` to the shared file if the account should use the same set.
+
 ## Plugins
 
 | Plugin | Install | What it is |
