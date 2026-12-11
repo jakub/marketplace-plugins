@@ -101,14 +101,9 @@ function check(schema, value, at, errors) {
   }
 }
 
-export function validateAgainst(schema, value) {
-  const errors = []
-  check(schema, value, '$', errors)
-  return errors
-}
-
 export function validateResult(value) {
-  const errors = validateAgainst(RESULT_SCHEMA, value)
+  const errors = []
+  check(RESULT_SCHEMA, value, '$', errors)
   if (Array.isArray(value?.findings)) {
     value.findings.forEach((finding, i) => {
       if (!isObject(finding)) return

@@ -79,7 +79,7 @@ function git(cwd, args) {
   return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env: GIT_ENV, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
-export const diffPaths = (numstat) => numstat.split('\0').filter(Boolean).map((row) => row.split('\t').slice(2).join('\t'))
+const diffPaths = (numstat) => numstat.split('\0').filter(Boolean).map((row) => row.split('\t').slice(2).join('\t'))
 
 // The first SNIFF_BYTES of a blob, or null when the revision holds no blob at that path. git is
 // stopped once it has written that much, which Node reports as ENOBUFS with the bytes it took.
@@ -106,7 +106,7 @@ function isBinary(root, base, head, path, atHead) {
   return start !== null && start.includes(0)
 }
 
-export function normalize(entry, root) {
+function normalize(entry, root) {
   const rel = isAbsolute(entry) && (entry === root || entry.startsWith(root + sep)) ? relative(root, entry) : entry
   return rel.replace(/^(?:\.\/)+/, '').split(sep).join('/')
 }
@@ -131,7 +131,7 @@ function bucket(result, root, files) {
   return { read: named('read'), partial: named('partial'), unopened: named('unopened') }
 }
 
-export function classify(results, root, text) {
+function classify(results, root, text) {
   const files = new Set(text)
   const read = new Set()
   const short = new Set()
@@ -146,7 +146,7 @@ export function classify(results, root, text) {
   return { unaccounted: unread.filter((file) => !short.has(file)), insufficient: unread.filter((file) => short.has(file)) }
 }
 
-export function summarizeFindings(results) {
+function summarizeFindings(results) {
   const by_basis = Object.fromEntries(BASIS.map((key) => [key, 0]))
   const by_severity = Object.fromEntries(SEVERITY.map((key) => [key, 0]))
   let total = 0

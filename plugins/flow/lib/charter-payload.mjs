@@ -17,28 +17,15 @@ const SEAT_PREFACE =
   'You are a seat spawned inside a flow session; these are the rules every seat follows, and ' +
   'the orchestrator that spawned you holds the rest of the charter.'
 
-/**
- * The charter's two halves: `orchestrator` above the marker line, `seat` below it.
- *
- * Throws unless the marker appears exactly once. With none, every seat would run on nothing; with
- * two, one of them would silently decide what a seat reads.
- */
-export function splitCharter(text) {
+// Give seats only the shared rules. A missing or ambiguous boundary must fail injection.
+export function seatPayload(text) {
   const lines = text.split('\n')
   const found = lines.flatMap((line, index) => (line.trimEnd() === SEAT_MARKER ? [index] : []))
   if (found.length !== 1) {
     throw new Error(`the charter must carry exactly one seat-rules marker line, "${SEAT_MARKER}", and carries ${found.length}`)
   }
-  return { orchestrator: lines.slice(0, found[0]).join('\n'), seat: lines.slice(found[0] + 1).join('\n') }
-}
-
-/**
- * The seat half as the tagged block a seat reads. The source's closing `</flow-charter>` belongs
- * to the whole-file block a session gets, so it comes off here and the wrapper adds its own; the
- * body is otherwise verbatim.
- */
-export function seatPayload(text) {
-  const lines = splitCharter(text).seat.split('\n')
+  lines.splice(0, found[0] + 1)
+  // Replace the session wrapper with a seat wrapper, even with trailing blank lines.
   while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop()
   if (lines[lines.length - 1]?.trim() === '</flow-charter>') lines.pop()
   return `<flow-charter scope="seat">\n${SEAT_PREFACE}\n\n${lines.join('\n').trim()}\n</flow-charter>\n`

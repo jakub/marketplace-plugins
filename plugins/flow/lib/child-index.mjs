@@ -65,7 +65,7 @@ const indexDir = () => join(
   'codex-children',
 )
 
-export function indexPath(sessionId) {
+function indexPath(sessionId) {
   if (typeof sessionId !== 'string' || !SESSION.test(sessionId) || sessionId === '.' || sessionId === '..') return null
   return join(indexDir(), sessionId)
 }
