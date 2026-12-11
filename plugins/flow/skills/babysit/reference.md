@@ -1,25 +1,37 @@
 # babysit reference
 
-The edge cases and CLI recipes behind `SKILL.md`. Read the section you hit instead of carrying all of this in every round.
-
 ## Triage edge cases
 
-- **Entry-point probe verification.** A reviewer's `basis: "reproduced"` only counts when its `probe.command` triggers the defect through the real public entry point with an input an intended caller can actually supply. Inspect the command and run a safe equivalent yourself. If a second investigator can settle a specific uncertainty, give them that question. A contrived probe that bypasses upstream guards isn't a repro:
-  - ❌ Calling internal `parseFrame(null)` directly when the HTTP handler rejects missing bodies upstream, or mocking away auth middleware.
-  - ✅ Running the real CLI or HTTP handler against a realistic payload an intended caller can send and showing the exact failure or measured impact.
-- **`grounded-unresolved` findings.** Give each `in_scope` (or protected-topic) one bounded investigation: one named question, and an entry-point repro or code-path trace as the finish condition. Journal its original basis and the result separately. A failed repro doesn't prove the concern false, so an inconclusive `in_scope` or protected-topic result goes to the user; an `in_scope: false` claim outside protected topics can be rejected with concrete evidence.
-- **Behavior-finding tests.** Fix a behavior finding from a test that fails for the claimed reason on the current pre-fix head, and keep that test as the regression guard. A red for some other reason proves nothing about the fix, so a setup failure, such as a port the sandbox blocks, isn't a red. Run the test in a lane that can run it, usually you or a native writer; when no route can, record the missing evidence and escalate an unsettled claim. A conclusive static trace can establish a defect, but never claim an unrun regression test passed. A docs or design finding gets no artificial test.
+- **Reproductions.** Check that `probe.command` reaches the failure through an entry point the intended caller can use. If another investigator could resolve a specific uncertainty, give them that question.
+  - ❌ Call `parseFrame(null)` directly when the HTTP handler rejects missing bodies.
+  - ✅ Send an empty body to the handler and check the response and stored data.
+- **`grounded-unresolved`.** For an in-scope or protected finding, ask one concrete question and try to answer it with a reproduction or code trace. Journal the original basis and result separately. If the answer remains unclear, ask the user. Reject other out-of-scope claims only with evidence.
+- **Regression tests.** A blocked port tells you nothing about the parser. Run the test where it can reach the alleged failure. If you can't, report the gap and escalate any unsettled claim. A code trace may establish the defect. Say explicitly which tests you couldn't run.
 - **External claims.** Ground a ruling about behavior outside the repo, such as a library limit or a protocol event, in pinned source or a probe, never in memory, whether you accept or reject the finding.
 - **Protected-topic exclusions.** The one exception to "never reject a protected-topic finding yourself" is the user's own answer recorded in the prep journal: quote it and link it, and only when its exclusion matches this finding's input class exactly, caller, access and trust assumptions included. A missing, ambiguous or changed-premise match goes to the user. An agent-written Risk line and a past dismissal of something similar settle nothing.
 - **Repeated findings.** A finding raised again gets the prior reason unless it brings new evidence: a materially different reachable path, a different consequence, a different broken obligation, or a refuted premise. Another reviewer repeating the same repro isn't new evidence. A user-settled decision settles the choice it names, not every implementation of it.
 - **Expanding scope.** A remedy that changes the approved responsibility, the supported behavior or the trust posture goes to the user before anyone writes it, even for a real finding. A guardrail that takes on more shell semantics is one; extracting a helper isn't.
 - **Attribution note.** Every comment or reply on the PR opens with the charter's attribution note using the public name of the model that wrote it (as the harness reports it) and the user's GitHub login (`gh api user --jq .login`). If the harness names no model, name the harness. Never guess. Keep the attribution inside the callout and the reply outside it, with no signature or second attribution. Check the whole reply, quotes included, for secrets and private details before posting.
 
+## Reply and resolve outside T3 Code
+
+Write the reply to a file so quoted comments stay out of the shell. `gh pr comment` posts at the top level. To answer an inline thread, use `pullRequestReviewThreadId` for the reply. Confirm the reply posted before resolving with `threadId`. Check `thread.isResolved` afterward.
+
+```bash
+gh api graphql -f query='mutation($thread: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $thread, body: $body}) {
+    comment { url }
+  }
+}' -f thread=<thread-id> -F body=@<reply-file>
+
+gh api graphql -f query='mutation($thread: ID!) {
+  resolveReviewThread(input: {threadId: $thread}) { thread { isResolved } }
+}' -f thread=<thread-id>
+```
+
 ## Show it: capture, mark up and publish
 
-Put an annotated before/after image inline whenever a round changes something a browser renders, and whenever a criterion's evidence is a browser test or a visible state: in the evidence ledger row for a criterion, and in the thread reply for a fix a reviewer asked for. The image shows the evidence; it isn't the evidence. Keep the committed test's pointer beside it, because `issue` inv.4 needs one a stranger can re-run.
-
-1. **Capture a matched pair.** The before is the PR's base, or the pre-fix head for a fix. The after is the head you're about to push. Take both from the same browser test, each head in its own worktree, with the same data, viewport, theme, device scale and clock, so the only pixels that move are the change. Both images must be the same size, so screenshot the viewport or one element, not a full page whose height the change can move: `markup.mjs` refuses a pair that differs. A Playwright test that already reaches the state is the best source. When the PR adds the view, take the before from the closest base state at the same size (such as the parent route) and say so in the legend, or show no image and say why in the ledger row. Capture only synthetic data, never the user's dev stack, because the image is published.
+1. **Capture the same interaction twice.** Use synthetic data in separate worktrees. Compare the PR base (or pre-fix head) with the head you'll push. Use the same browser test, data, viewport, theme, device scale and clock. Capture a fixed viewport or element because `markup.mjs` requires equal dimensions. For a new view, label the closest previous state, such as the parent route, or explain in the ledger why no comparison works.
 2. **Mark it up.** Run:
    ```bash
    node <plugin-root>/scripts/markup.mjs --before b.png --after a.png --out <name>.png --spec spec.json --legend

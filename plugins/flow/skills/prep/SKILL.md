@@ -1,18 +1,18 @@
 ---
 name: prep
-description: Turn an issue or a free-text idea into a ready-for-agent issue. Nothing enters the tracker any other way. Use only when the user asks to prep or grill a specific issue or idea. Never start it on your own from other work, a defect you found, or a "what next" survey.
+description: Turn an idea or existing issue into a ready-for-agent spec. Use only when the user asks to prep or grill that work.
 allowed-tools: Bash(gh:*), Bash(git:*), Bash(ls:*), Bash(rg:*), Bash(node:*), Read, Edit, Write, Skill, AskUserQuestion, Agent, SendMessage, TaskOutput, mcp__t3-code__orchestrator_capabilities, mcp__t3-code__delegate_task, mcp__t3-code__task_status, mcp__t3-code__task_cancel, mcp__t3-code__t3_thread_read
 ---
 
 # prep
 
-Prep is the front door to the pipeline. You take an issue number or a free-text idea and turn it into a spec that a cold implementer can run hands-off, with no prior context and nobody to ask.
+Someone will pick up this issue without the conversation. Put the agreed work in the body and the reasons for decisions in journal comments. Ask about choices that change the outcome. Record worthwhile alternatives you ruled out and why. Leave loose ends out of the tracker.
 
-Prep writes no code and creates no worktree, except for the quick-fix shortcut in step 3. Keep the issue body updated in place as the spec, and record findings and decisions in journal comments so the user can trace them later. At a design fork, pick an option and explain why. Never spin off a second issue for a loose end. Turn established requirements into acceptance criteria, real choices into grill questions, and everything else into a "considered, not adopted" journal note with its reason.
+Prep changes specs and docs. Only the shortcut in step 3 allows implementation or a worktree.
 
 ## 1. Entry
 
-If the request names a single issue (`42`, `#42`, or "issue 42"), run in issue mode. Otherwise, run in free-text mode. If a message mentions `#N` in passing while asking about something else, clarify which one the user means.
+Use the issue the user named. Clarify an ambiguous reference before editing. For a new idea, start with the duplicate search.
 
 **Issue mode.** Fetch the issue with `gh issue view <N> --json number,title,body,labels,state,url,comments`. Stop if it's closed, `wontfix`, or `deferred`. If it already carries `ready-for-agent`, ask whether the user wants to prep it again.
 
@@ -31,24 +31,18 @@ Find the behavior the user wants to change. Check callers, tests, prior decision
 
 If the target looks arbitrary, read [question the ceiling](../../principles/question-the-ceiling.md). Look for a baseline in a trace, a benchmark or a real example. If the user keeps doing this by hand, consider what would let them skip the work next time.
 
-Compare `tree-snapshot.mjs` before and after scouting, before you make any edits. If the tree moved, stop and identify the changes. Note untracked nested repos in the journal. Keep scouts and design seats read-only, check their snapshots per `delegate` §3 and give them the primary material. A proposal is evidence to weigh, never permission to change the repo.
+Take a `tree-snapshot.mjs` reading before and after scouting, before any edits. Investigate changes and journal untracked nested repos. Give scouts and design reviewers the primary sources and read-only access per `delegate` §3. Use T3 Code for cross-family work.
 
-- **In T3 Code**, use `delegate` for cross-family work, including the Codex trust check before any Codex child.
-- **Outside T3 Code**, only native same-family seats are available. If the task requires another family, stop and tell the user to run it in T3.
+## 3. Decide what fits in one PR
 
-## 3. Is it trivial?
+If the criteria are obvious and no design choice remains, offer a shortcut once. Wait for an explicit yes.
 
-If the task is small and already clear (obvious criteria, no open questions, no design forks), offer a shortcut once: do it now, go straight to `issue`, split it, or continue prep.
+- An existing issue can go straight to `issue` if it already has `ready-for-agent` and still meets the contract.
+- A small free-text request can go straight to a single commit on `main` without a ticket.
 
-- Issue mode can skip straight to `issue` only if the issue already carries `ready-for-agent` and still satisfies the label contract.
-- Free-text work can be done right away without a ticket, committed to `main` under the normal single-commit rules, without touching the tracker.
+Recommend a split if one PR would be too large, or if parts can ship and be tested independently. Split by behavior a user can exercise. For example, separate importing a file from exporting one. Keep the parser and its CLI together.
 
-Wait for the user's explicit yes before taking a shortcut. Never jump into implementation just because the change looks small.
-
-If the work is too large for one PR, recommend end-to-end slices (thin vertical paths through the system, not horizontal layers). Also suggest splitting when parts share no implementation changes and each can be tested and landed safely on its own, especially if one slice carries a lower risk tier. Each slice gets its own risk tier in step 6.
-
-- **Early split (found here).** Run a separate prep for each slice, and don't create any issues yet.
-- **Late split (found after design).** Finish both slices inside this prep so they share the design work. Give each slice its own grill, acceptance criteria, and `## Risk` section. Get the user's approval first and let them choose which slice keeps the original issue. Because a split slice is planned work rather than a loose end, step 7 creates its issue.
+If you spot the split now, prep each part separately before creating issues. If it emerges during design, get approval and ask which part keeps the original issue. Finish the shared design here, then settle each part's questions, criteria and risk separately. Create the extra issues in step 7.
 
 ## 4. Settle the design
 
@@ -56,21 +50,21 @@ If the approach is clear, verify the premises and move on. When two approaches h
 
 Check every design-critical premise against pinned source or a read-only command. Record the revision, input and result. If you need code to find out, agree on a first checkpoint, a pass condition and what to do if it fails. Block prep if that result would choose the design and the user hasn't agreed what happens next.
 
-Make minor design calls yourself and journal them. Escalate every trust-model fork to the user: who can reach what, what an unattended tool can read or publish, and the security posture. Any exclusion that would allow rejecting a protected-topic finding (listed in `babysit` §Triage) is also a trust-model fork. Quote the user's answer verbatim in the journal and link that comment from `## Risk`. When the user replies, re-read the issue body (in issue mode) and `HEAD` before acting, because the answer is stale if either moved.
+Record routine choices yourself. Ask the user who may reach a resource, what an unattended tool may read or publish and which risks they accept. This includes exclusions for [protected review topics](../babysit/SKILL.md#triage). Quote the decision in the journal and link it from `## Risk`. Recheck the issue body and `HEAD` before acting on an answer. If either moved, confirm the decision against the new state.
 
 ## 5. Grill
 
 Use `writing:technical-writing` if available when drafting decisions and the issue body. Otherwise write them directly. Finish editing before hand-off because the claim pins the exact acceptance criteria.
 
-If real choices remain, run the grill plugin's `grill-with-docs` skill with the alternatives and open questions (via `Skill` in Claude Code, or `$grill:grill-with-docs` in Codex, one question per turn). If it isn't installed, tell the user and grill inline: ask one question at a time, recommend the option that favors correctness over minimal diff, check terms against the glossary and claims against the code, update docs as decisions settle, and finish one branch of the design tree before starting the next.
+For remaining choices, use `grill-with-docs` (`Skill` in Claude Code or `$grill:grill-with-docs` in Codex). If unavailable, say so and ask one question at a time. Recommend the option that protects correctness and settle each decision before moving on. Check terms against the glossary and claims against the code. Update docs as decisions settle.
 
-Pass our doc stack to the grill skill (see `flow` §The doc stack): lowercase `context.md` (never `CONTEXT.md`), root `AGENTS.md` `## Contexts` (never `context-map.md`), crate-local `crates/<x>/context.md`, and sequentially numbered ADRs under root `docs/adr/`.
+Give the grill skill the repo's conventions from [the doc stack](../flow/SKILL.md#the-doc-stack), including lowercase `context.md` and numbered ADRs in `docs/adr/`.
 
 ## 6. Acceptance criteria
 
 Write a `## Acceptance Criteria` section using that exact heading. The claim script matches it literally and refuses the claim with `no-acceptance-criteria` if the casing differs.
 
-For behavior changes, name the user action, its lasting effect and the failure case most likely to give a false sense of success. Every criterion must be testable as written, fit inside one PR, and name its evidence (a link, a CI test, a file and line in the diff, or a committed or published capture such as a screenshot or video).
+For behavior changes, name the user action, its lasting effect and the failure case most likely to give a false sense of success. Write each criterion as a `- [ ]` item with an `evidence:` sub-bullet. Name a check someone can repeat and the result a reviewer will be able to open in a browser.
 
 For a measurable improvement, agree on the workload, what must stay true and how someone else can reproduce the comparison. If the baseline is unknown, make measuring it the first checkpoint. If results vary, repeat the runs and report the spread.
 
@@ -90,9 +84,7 @@ GOOD
 >   - evidence: `cargo test parser::rejects_malformed_frame`
 > ```
 
-Add a `surface:` sub-bullet whenever the evidence doesn't make the landing spot obvious (`label-contract.md` lists the four valid values).
-
-Next, write a `## Risk` section. Its tier controls how much review `issue` spends, so pick it by what a bug would cost, never by diff size:
+Choose the `## Risk` tier by what a bug would cost. It sets the review required in `issue`.
 
 ```markdown
 ## Risk
@@ -102,7 +94,7 @@ Next, write a `## Risk` section. Its tier controls how much review `issue` spend
 - intended case: the boot path replays segments the writer closed or crashed mid-append; it stops a torn tail record, not a hand-edited segment (exclusion: <journal link>)
 ```
 
-The intended case names the callers, their inputs, and the promised behavior. For a guard or check, it also states which adversary it stops and which it doesn't. If the grill left a boundary unsettled, write `unresolved: <question>` instead of guessing.
+The intended case names the callers, their inputs, and the promised behavior. For a guard or check, it also states which adversary it stops and which it doesn't. Mark an unsettled boundary `unresolved: <question>` and keep the issue blocked until the user decides.
 
 - **`low`** covers work where a bug only costs a quick fix-forward (copy, log levels, docs, contained UI tweaks).
 - **`high`** covers trust boundaries, persisted data that outlives a revert, CI and release workflows, and installers.
@@ -112,17 +104,14 @@ If the criteria or risk tier reveal that the work should split, follow step 3's 
 
 ## 7. Finalize
 
-1. **Docs.** If the repo keeps a design record (`context.md`, `docs/adr/`, or whatever its instructions specify), commit the grill's doc updates to `main` in one `docs(...)` commit and push. Otherwise skip this step and note why in the journal. If any path the grill edited was already dirty at the post-scout snapshot, stop and ask rather than mixing changes. Stage only the grill's paths by name, and stop if `git status --porcelain` shows anything else changed since that snapshot.
-2. **Spec.** Update the issue body for the engineer who picks this up without the conversation. Open with who's affected and what they should be able to do. Include the context, agreed approach, key decisions with ADR links and acceptance criteria. In free-text mode, or for a late split's new slice (step 3), create the issue with `FLOW_SANCTION=prep gh issue create ...`, the only command that carries that sanction.
-3. **Journal.** Post one journal comment with the synthesized design, the trail of decisions, and the "considered, not adopted" list. Because step 2 wrote the issue body before this comment existed, update the `## Risk` authority link to point to the comment quoting the user's answer verbatim (this comment, unless an earlier journal comment already has it).
-4. **Blocked issues.** If missing information can only come from the user or an external party, or if an unchecked premise would decide the design (step 4), add `needs-info`, post the questions, and stop per `issue` §8's "Suspending" protocol so `ready-for-agent` stays off a blocked issue.
-5. **Label.** Check the issue against `label-contract.md` in the `flow` skill. Add `ready-for-agent` and remove `needs-triage`, `agent-found`, and `needs-info`.
+1. Commit agreed design docs to `main` in one `docs(...)` commit and push with authorization. Stage only named paths. Stop if those files were dirty after scouting or anything else changed since then. If the project keeps no design docs, note that in the journal.
+2. Update the issue body with the goal, context, approach, decision links, criteria and risk. For new work or an approved late split, use `FLOW_SANCTION=prep gh issue create ...`. Scope that variable to the creation command.
+3. Post the decisions and rejected alternatives in a journal comment. Update `## Risk` to link to the user's exact exclusions recorded in the journal.
+4. If missing information or an unchecked premise still determines the design, keep `ready-for-agent` off the issue. Add `needs-info`, post the questions and follow [suspension](../issue/reference.md#suspending-a-run).
+5. Check the [six requirements](../flow/label-contract.md#the-ready-for-agent-contract). Only then add `ready-for-agent` and remove `needs-triage`, `agent-found` and `needs-info`.
 
 ## 8. Hand-off
 
-Close with one concise summary line covering the outcome (`ready`, `done now`, `split`, or `needs-info`), key decisions, any docs updated, and the next command:
+Report the outcome, key decisions and docs changed. For a ready issue, give the next command and wait for the user to start it.
 
-```text
-#42 design-hardened → ready-for-agent → /flow:issue 42      (Claude Code)
-#42 design-hardened → ready-for-agent → run issue #42       (Codex)
-```
+> #42 is ready. The importer rejects malformed frames and keeps the previous export. See ADR 19. To start, say “run issue #42” or use `/flow:issue 42` in Claude Code.

@@ -1,4 +1,4 @@
 interface:
   display_name: "Land Stage"
-  short_description: "Land one named PR through the flow gates"
+  short_description: "Check and merge one authorized PR"
   default_prompt: "Use $flow:land to land PR #<number>."
