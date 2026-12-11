@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Deliver the charter, across Claude Code, Codex and Antigravity.
 //
-//   inject-charter.mjs session <claude|codex|antigravity>    SessionStart: whole charter/charter.md
+//   inject-charter.mjs session <claude|codex|antigravity>    SessionStart: charter with principle headings
 //   inject-charter.mjs subagent <claude|codex|antigravity>   SubagentStart (or Antigravity seat SessionStart): seat half
 //
 // A session T3's delegate_task started is a seat, not an orchestrator, so on Claude and Antigravity
@@ -31,8 +31,8 @@
 // Always exits 0, with diagnostics on stderr: a failed hook costs the session or the seat its
 // payload and fixes nothing. No process.exit(), which can cut stdout before the pipe drains.
 
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { seatPayload } from '../../lib/charter-payload.mjs'
 import { delegatedThread } from '../../lib/child-index.mjs'
@@ -47,6 +47,29 @@ const [mode, host] = process.argv.slice(2)
 const complain = (line) => process.stderr.write(`inject-charter: ${line}\n`)
 const antigravityStep = (text) => JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: text } }] })
 
+function principleIndex(root) {
+  const dir = resolve(root, 'principles')
+  const entries = []
+  let files
+  try {
+    files = readdirSync(dir).sort()
+  } catch (error) {
+    complain(error.message)
+    return ''
+  }
+  for (const file of files) {
+    if (!/^[a-z][a-z0-9-]*\.md$/.test(file)) continue
+    try {
+      const title = /^# (\S[^\r\n]*)/.exec(readFileSync(join(dir, file), 'utf8'))
+      if (!title) complain(`missing principle heading in ${file}`)
+      else entries.push(`- \`${file}\` ${title[1]}`)
+    } catch (error) {
+      complain(error.message)
+    }
+  }
+  return entries.length ? `Read examples as needed in \`${dir}\`.\n\n${entries.join('\n')}` : ''
+}
+
 function readCharter() {
   // Each host exports its own root variable, and a process started from a Claude shell can inherit
   // a CLAUDE_PLUGIN_ROOT naming another install, so the declared host's variable wins (and
@@ -60,6 +83,7 @@ function readCharter() {
   const root = names.map((name) => process.env[name]).find(Boolean) ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..')
   try {
     return readFileSync(join(root, 'charter', 'charter.md'), 'utf8')
+      .replace('{{principles}}', () => principleIndex(root))
   } catch (error) {
     complain(`cannot read the charter under ${root}: ${error.message}`)
     return null
@@ -68,7 +92,10 @@ function readCharter() {
 
 function seatHalf(charter) {
   try {
-    return seatPayload(charter)
+    const text = seatPayload(charter)
+    if (text.length <= SESSION_CAP) return text
+    complain(`seat payload exceeds ${SESSION_CAP} characters`)
+    return null
   } catch (error) {
     complain(error.message)
     return null

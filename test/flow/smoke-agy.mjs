@@ -399,9 +399,9 @@ process.on('exit', () => { fs.writeFileSync(process.env.GUARD_TRACE, JSON.string
       assert.equal(run.status, 0, `${command}: ${run.stderr}`)
       return run.stdout
     }
-    const charter = readFileSync(join(ROOT, 'charter', 'charter.md'), 'utf8')
     const session = JSON.parse(sh(hooks['flow-session'].SessionStart[0].command, JSON.stringify({ ...BASE, hookEventName: 'SessionStart' })))
-    assert.equal(session.injectSteps[0].systemMessage.systemMessage, charter)
+    const charter = session.injectSteps[0].systemMessage.systemMessage
+    assert.ok(charter.startsWith('<flow-charter>') && charter.includes(join(ROOT, 'principles')))
     const delegated = JSON.parse(sh(hooks['flow-session'].SessionStart[0].command, '{}', CHILD_THREAD)).injectSteps[0].systemMessage.systemMessage
     assert.ok(delegated.startsWith('<flow-charter scope="seat">') && delegated.length < charter.length)
     const pre = hooks['flow-guard'].PreToolUse[0].hooks[0].command

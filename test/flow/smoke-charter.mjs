@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,7 +19,7 @@ delete process.env.T3CODE_THREAD_ID
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'plugins', 'flow')
 const CAP = 9_500
-const charter = readFileSync(join(ROOT, 'charter', 'charter.md'), 'utf8')
+const source = readFileSync(join(ROOT, 'charter', 'charter.md'), 'utf8')
 const scratch = mkdtempSync(join(tmpdir(), 'flow-smoke-charter-'))
 let checks = 0
 const ok = (line) => { checks += 1; console.log(`  ok: ${line}`) }
@@ -43,7 +43,41 @@ const agyMessageOf = (stdout) => {
   return parsed.injectSteps[0]?.systemMessage?.systemMessage
 }
 
+const charter = inject(['session', 'claude']).stdout
 try {
+  const dir = join(ROOT, 'principles')
+  const files = readdirSync(dir).filter((file) => file.endsWith('.md')).sort()
+  assert.ok(files.includes('prove-it-works.md') && files.includes('verify-reachability.md'))
+  const entries = files.map((file) => {
+    assert.match(file, /^[a-z][a-z0-9-]*\.md$/)
+    const [title, ...lines] = readFileSync(join(dir, file), 'utf8').split('\n')
+    assert.match(title, /^# \S/)
+    assert.ok(lines.join('').trim())
+    return '- `' + file + '` ' + title.slice(2)
+  })
+  const index = 'Read examples as needed in `' + dir + '`.\n\n' + entries.join('\n')
+  assert.equal(charter, source.replace('{{principles}}', () => index))
+  assert.ok(seatPayload(charter).includes(index))
+  assert.ok(!seatPayload(charter).includes('## Models'))
+  assert.ok(!charter.includes('$/task'))
+  ok('each principle contributes its filename and first line to both roles, with one directory and no bodies or benchmark table')
+  {
+    const root = rootWith('example', source)
+    const folder = join(root, 'principles')
+    const session = () => inject(['session', 'codex'], { env: { PLUGIN_ROOT: root } })
+    assert.ok(session().stdout.includes('## Seat Contract'))
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'try-it.md'), '# Try it.\n\nPRIVATE BODY')
+    writeFileSync(join(folder, 'broken.md'), 'missing heading')
+    const run = session()
+    assert.ok(run.stdout.includes(folder) && run.stdout.includes('`try-it.md` Try it.'))
+    assert.ok(!run.stdout.includes('broken.md') && !run.stdout.includes('PRIVATE BODY'))
+    assert.match(run.stderr, /broken.md/)
+    writeFileSync(join(folder, 'try-it.md'), '# ' + 'a'.repeat(CAP))
+    assert.match(session().stdout, /^<!-- flow charter refused/)
+    assert.ok(!inject(['subagent', 'codex'], { env: { PLUGIN_ROOT: root } }).stdout.includes('<flow-charter'))
+    ok('new leaves appear automatically, a bad heading is isolated, and expanded payloads respect the cap')
+  }
   assert.equal(charter.split('\n').filter((line) => line.trimEnd() === SEAT_MARKER).length, 1)
   ok('the charter carries exactly one seat marker')
 

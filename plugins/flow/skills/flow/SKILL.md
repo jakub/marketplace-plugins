@@ -5,14 +5,14 @@ description: Set a project up for flow, audit it for drift, reconcile its labels
 
 # flow
 
-The charter is what every session needs. The stage skills (`prep`, `issue`, `babysit`, `land`) carry their own steps, `chain` runs several issues through them, and `delegate` covers running other models. This one covers everything around them: setting a repository up, the doc stack, the labels and drift audits. Each hook documents itself in its script header under `hooks/scripts/`.
+The charter gives everyone the shared rules and a one-line index of principles. Read a linked example when its question matches the work. The stage skills (`prep`, `issue`, `babysit`, `land`) carry their own steps, `chain` runs several issues through them, and `delegate` covers running other models. This one covers everything around them: setting a repository up, the doc stack, the labels and drift audits. Each hook documents itself in its script header under `hooks/scripts/`.
 
 ## Subcommands
 
 - **`setup`**: set up the current repository for flow. Follow "Setup" below.
 - **`drift`**: audit this project, or the whole workspace if you run it from `~/code`, with `drift-audit.md`.
 - **`labels`**: reconcile the repo's labels and check its `ready-for-agent` issues, as `label-contract.md` says.
-- **`charter`**: print `charter/charter.md`, so the user can see exactly what every session is told.
+- **`charter`**: show the injected charter including its principle index. Run `node <plugin-root>/hooks/scripts/inject-charter.mjs session <claude|codex|antigravity> </dev/null` with the current host and plugin root.
 
 Also here: `templates/` holds the seed files for setup.
 
