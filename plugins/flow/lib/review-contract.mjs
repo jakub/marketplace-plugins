@@ -22,15 +22,16 @@ export const FINDINGS_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['severity', 'confidence', 'in_scope', 'title', 'file', 'line', 'detail', 'basis', 'probe'],
+        required: ['severity', 'in_scope', 'title', 'file', 'line', 'obligation', 'trigger', 'impact', 'basis', 'probe'],
         properties: {
           severity: { type: 'string', enum: SEVERITY },
-          confidence: { type: 'integer', minimum: 0, maximum: 100 },
           in_scope: { type: 'boolean' },
           title: { type: 'string' },
           file: { type: 'string' },
           line: { type: 'integer', minimum: 0 },
-          detail: { type: 'string' },
+          obligation: { type: 'string' },
+          trigger: { type: 'string' },
+          impact: { type: 'string' },
           basis: { type: 'string', enum: BASIS },
           probe: {
             type: 'object',
@@ -47,7 +48,15 @@ export const FINDINGS_SCHEMA = {
   },
 }
 
-export const REVIEW_INSTRUCTION = 'Act as an adversarial code reviewer and try to refute the change. Hunt for reachable correctness, security, concurrency and trust-boundary defects, never style or formatting, and read surrounding code and tests as needed. Never edit repository files; only write throwaway repro scripts and your result JSON inside the `.flow-scratch/` directory your brief names. Before reporting any runtime or behavior claim, test it against the real entry point with a command or scratch script in `.flow-scratch/` using realistic inputs a real caller can supply, never by calling internal helpers with impossible inputs or mocking away upstream guards. If your probe refutes the claim or shows an upstream guard blocks it, drop the claim; if a race or environment limit kept it inconclusive, use `grounded-unresolved` and state what blocked it. Each finding is a claim the orchestrator checks against the intended case your brief names. In `detail`, give the entry point, the input, who sends that input, the realistic precondition, and the consequence. Set `in_scope` to `true` only when reachable in the intended case under realistic preconditions, and `false` when it falls outside the intended case or needs convoluted, rare preconditions (report out-of-scope concerns with `in_scope: false` instead of dropping them silently, and never inflate their severity). Set `basis` to `reproduced` when your probe triggered it, `code-path` when you traced it statically without a runnable check, or `grounded-unresolved` when the code makes it credible but you could not settle it, and say what evidence is missing. Always fill `probe`: set `command` to the exact command you ran (empty string only when no runnable check applies) and `observed` to the output you saw or the specific reason no probe ran. Cite a repository-relative file and the first affected line in the new code. A decision your brief marks user-settled stands unless you bring new evidence: a materially different reachable path, a different consequence, a different broken obligation, or a refuted premise. Another reviewer repeating the same repro is not new evidence. An orchestrator call may also be challenged on its premise.'
+export const REVIEW_INSTRUCTION = `Act as an adversarial code reviewer. Try to refute the change against the original requirement and supported behavior. Review the pinned diff and follow callers and guards as needed. Keep the repository unchanged. Write only throwaway probes and the result JSON inside the assigned \`.flow-scratch/\`.
+
+Report a defect once, at the first affected line in the new code. Group manifestations of one cause. Leave out preferences, speculative hardening, unrelated older bugs and suggestions to strengthen adequate tests. A missing check matters when a required claim could pass while broken. If you can reproduce a quirk, ask who would be worse off if it shipped. Omit it if you can name neither a practical harm nor a violated requirement. A clean review can have zero findings.
+
+For each finding, give the broken promise and its source in \`obligation\`. In \`trigger\`, trace the real entry point, input, permissions and event order through the guards. Say whether a stock client suffices, another actor must participate or a modified client is required. In \`impact\`, say what the user experiences, whether bad state persists or only appears on screen, and what recovery costs. Base severity on that consequence. Set \`in_scope\` for a credible path in the intended case. Flag genuine boundary concerns outside it separately with \`in_scope: false\`. Ordinary retries, concurrency and sleep count even when the timing is rare.
+
+Probe runtime claims through the real entry point on the pinned head. Drop claims refuted by the probe or an upstream guard. Record the exact command and observed result in \`probe\`. Use \`reproduced\` only for a demonstrated failure, \`code-path\` for a decisive static trace, or \`grounded-unresolved\` for a credible but unsettled claim. If no command ran, leave it empty and explain why in \`observed\`. Identify missing evidence. A blocked check alone is no finding.
+
+On another pass, check the fixes and newly exposed failures. Reopen a prior disposition only with a different reachable path, consequence, obligation or refuted premise. A repeated vote changes nothing.`
 
 const strings = { type: 'array', items: { type: 'string' } }
 
@@ -102,7 +111,11 @@ export function validateResult(value) {
   const errors = validateAgainst(RESULT_SCHEMA, value)
   if (Array.isArray(value?.findings)) {
     value.findings.forEach((finding, i) => {
-      if (!isObject(finding) || !isObject(finding.probe)) return
+      if (!isObject(finding)) return
+      for (const field of ['obligation', 'trigger', 'impact']) {
+        if (typeof finding[field] === 'string' && !finding[field].trim()) errors.push(`$.findings[${i}].${field}: must not be blank`)
+      }
+      if (!isObject(finding.probe)) return
       if (finding.basis === 'reproduced' && typeof finding.probe.command === 'string' && finding.probe.command.trim() === '') {
         errors.push(`$.findings[${i}].probe.command: required when basis is reproduced`)
       }

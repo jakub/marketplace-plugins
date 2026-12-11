@@ -368,12 +368,13 @@ ok('a path listed under read and also under partial or unopened is insufficient'
 }
 const finding = (over = {}) => ({
   severity: 'high',
-  confidence: 80,
   in_scope: true,
   title: 't',
   file: 'a.txt',
   line: 1,
-  detail: 'd',
+  obligation: 'CLI export preserves existing files on invalid input',
+  trigger: 'A stock CLI user retries an export with a bad filter and an existing output path',
+  impact: 'The CLI truncates the previous export before rejecting the filter. Recovery requires a backup.',
   basis: 'reproduced',
   probe: { command: 'node .flow-scratch/repro.mjs', observed: 'exited 1: boom' },
   ...over,
@@ -424,6 +425,9 @@ const finding = (over = {}) => ({
 for (const [label, value] of [
   ['no coverage', { findings: [] }],
   ['an unknown key', { ...result([...TEXT]), extra: 1 }],
+  ['obsolete confidence', { findings: [finding({ confidence: 99 })], coverage: result([...TEXT]).coverage }],
+  ...['obligation', 'trigger', 'impact'].flatMap((key) =>
+    [undefined, '  ', 7].map((value) => [`bad ${key}: ${value}`, { findings: [finding({ [key]: value })], coverage: result([...TEXT]).coverage }])),
   ['a bad basis', { findings: [finding({ basis: 'guess' })], coverage: result([...TEXT]).coverage }],
   ['missing in_scope', { findings: [(() => { const { in_scope: _, ...rest } = finding(); return rest })()], coverage: result([...TEXT]).coverage }],
   ['non-boolean in_scope', { findings: [finding({ in_scope: 'yes' })], coverage: result([...TEXT]).coverage }],
@@ -474,3 +478,9 @@ assert.equal(readerBlock(reader.replace(END, '')), null, 'a missing end marker p
 assert.equal(readerBlock(`${reader}\n${START}\n${REVIEW_INSTRUCTION}\n${END}\n`), null, 'a duplicated block passed')
 assert.equal(readerBlock(reader.replace(START, 'x').replace(END, START).replace(/^x$/m, END)), null, 'markers out of order passed')
 ok('claude/agents/reader.md holds REVIEW_INSTRUCTION byte for byte')
+
+const delegate = readFileSync(join(PLUGIN, 'skills', 'delegate', 'SKILL.md'), 'utf8')
+const example = JSON.parse(delegate.split('```json\n').at(-1).split('```')[0])
+assert.deepEqual(validateResult(example), [])
+assert.deepEqual(Object.keys(example.findings[0]).sort(), [...FINDINGS_SCHEMA.properties.findings.items.required].sort())
+ok('the delegated review example matches the checked result format')
