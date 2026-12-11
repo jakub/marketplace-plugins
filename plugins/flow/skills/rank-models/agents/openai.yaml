@@ -1,4 +1,4 @@
 interface:
   display_name: "Rank models"
-  short_description: "Re-rank the roster and refresh charter picks from benchmark data"
-  default_prompt: "Use $flow:rank-models to re-rank the roster and refresh charter picks."
+  short_description: "Refresh the model guide using benchmarks and host capabilities"
+  default_prompt: "Use $flow:rank-models to check the latest benchmarks and recommend models for the charter."

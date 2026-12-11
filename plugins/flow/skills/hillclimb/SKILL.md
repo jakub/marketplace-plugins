@@ -1,27 +1,23 @@
 ---
 name: hillclimb
-description: Make a measurable thing better (faster, smaller, cheaper) with an agreed benchmark, then an autonomous loop of parallel attempts and one-at-a-time measurements. Use when the user says "hillclimb" or asks you to optimize a metric. Delivers a reviewed local branch.
+description: Improve a measurable outcome on a reviewed local branch. Use when the user asks to hillclimb or optimize a metric against a benchmark.
 ---
 
 # Hillclimb
 
-You own the experiment and its evidence. The charter still governs models, containment, review and git. This starts no pipeline stage. If a workflow called you, return the results to it.
-
-Setup is a conversation. The loop isn't. Don't start the loop until the user says go.
+Agree on what counts as an improvement before changing the code. Then try independent ideas in parallel and measure them one at a time. If a workflow called you, return the results to it.
 
 ## Agree on the experiment
 
-Read the code and run the baseline tests yourself. Then settle the open decisions with the user one question at a time, each with a suggested answer. Don't re-ask what's already answered.
+Read the code and run the tests. Reproduce the reported problem with a representative workload. Check data size, history, cache state and concurrency. If the symptom doesn't appear, find out why before optimizing.
 
-**Get a workload that shows the problem.** Pick a representative workload before you pick a metric. For a reported symptom, reproduce it first. Check what can change the result: data size, history, cache state, concurrency. If the workload doesn't show the symptom, fix the workload.
+Reuse a benchmark or write a repeatable command. Check that it distinguishes realistic cases. Report errors and completed work alongside the metric. An importer that skips half the rows can look twice as fast. Repeat the baseline enough to estimate noise and record passing correctness checks.
 
-**Build a measurement you trust.** Reuse a suitable benchmark or write the smallest repeatable command. Check that it moves on contrasting realistic cases, and sample enough to tell a change from noise. Make it report its error count and how much work it did, so a run that errored or did less work can't look like a win. Record a baseline and passing correctness checks before you optimize anything.
+Settle only open questions with the user, one at a time. Recommend a concrete setup covering the workload, metric, unit, direction, target, smallest meaningful improvement, correctness checks, secondary limits such as memory, comparison method and safe parallel builds or tests.
 
-**Agree on:** the workload, the metric and unit, which direction is better, the target, the correctness checks, secondary constraints such as memory, how to compare, the smallest improvement that counts, and which builds and tests workers may run in parallel. Plus a stopping rule: a target, which stops once it passes final confirmation, or a minimum number of distinct hypotheses to try before judging whether more is worth it. Don't make up a time, token or attempt limit.
+Agree when to stop. Use a confirmed target or a minimum number of distinct hypotheses before deciding whether more work is worthwhile. Don't invent a time, token or attempt limit.
 
-**Keep a run record** outside every worker's write scope: the agreement, the baseline, and for each attempt its hypothesis, base and candidate commits, outcome and evidence paths.
-
-Show the user the concrete setup, then wait for an explicit start like "run it". Silence isn't a yes. A calling workflow can supply an approved experiment and its start.
+Show the setup and wait for an explicit start. A calling workflow can provide both approvals. Keep a record outside workers' write access with the agreement, baseline and each attempt's hypothesis, base, candidate commit, result and evidence paths.
 
 ## Run a batch
 
@@ -42,7 +38,7 @@ Bring a real architectural tradeoff to the user with its evidence, and keep work
 
 ## Stop, review and return
 
-A plateau isn't the top. When batches keep coming back rejected, change approach before you call it: a different kind of change, a combination of near-misses, a reread of the code on the measured path, or something radical. Don't stop while cheap untried ideas remain.
+When several attempts fail, revisit the measured path. Check whether a different approach or a combination of near misses could explain the result. Try remaining inexpensive ideas before declaring a plateau.
 
 Stop at a confirmed target, or after the exploration minimum when what's left isn't worth it. If you missed the goal, say so. Compare the final branch with the original baseline, and run an independent cross-family review on both the final diff and the benchmark evidence.
 

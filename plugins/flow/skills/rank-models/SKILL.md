@@ -5,11 +5,11 @@ description: Refresh the charter's model guide from benchmarks and host capabili
 
 # Rank models
 
-An orchestrator should be able to choose a writer or reviewer from the charter alone. Use this skill to revisit those choices. Keep the supporting evidence in `reference.md`.
+Keep the charter short enough to choose a writer or reviewer without opening the benchmark data. Put the evidence for those choices in [the reference](reference.md).
 
 ## 1. Candidates
 
-Check which models and efforts the host offers. In T3 Code use `orchestrator_capabilities`. Record disabled providers separately. Compare OpenAI, Anthropic and Google. Leave retired releases out of the picks even if they're still available. Check Daybreak access per model on the host, since an alias doesn't tell you which release runs behind it. Keep Haiku, max, ultra and Fireworks out of the picks unless the user asks. A release with no comparable result can still be a conversation preference.
+Check which models and efforts the host offers. In T3 Code use `orchestrator_capabilities`. Record disabled providers separately. Compare OpenAI, Anthropic and Google. Leave retired releases out of the picks even if they're still available. Check Daybreak access per model on the host, since an alias doesn't tell you which release runs behind it. Keep Haiku, max, ultra and Fireworks out of the picks unless the user asks. Record conversational preferences separately when comparable results are missing.
 
 Read the active choices in the charter and the evidence in `reference.md`. Keep the user's preferences for orchestration, taste, plan availability and specialist work. Ask about changes only after showing the evidence. For design, check [Code Arena WebDev](https://arena.ai/leaderboard?category=webdev) and [Design Arena](https://intelligence.ai/leaderboard/code/webapps) at the exact model and effort. Leave a missing rank or personal rating blank.
 
@@ -37,7 +37,7 @@ Compute `Code` as the arithmetic mean of the two AA scores and `$/task` as the g
 
 Build a Pareto frontier within each lab for each harness. Keep a result unless another matches or beats it on every measured axis and beats it on at least one. Use quality, elapsed time and cost. With incomplete timings, show a separate quality and cost comparison. Don't infer a speed winner.
 
-Choose the model most likely to get the job right. If you expect equally good results, prefer the faster one. Let cost break the remaining ties. Use the evidence closest to the job. If results disagree across harnesses, explain where each model did well. Neither harness tells you how many unreachable bugs a reviewer will report. For that, look at the findings that survived a reproduction attempt.
+Choose the model most likely to get the job right. If you expect equally good results, prefer the faster one. Let cost break the remaining ties. Use the evidence closest to the job. If results disagree across harnesses, explain where each model did well. To judge review quality, check which findings survived a reproduction attempt. Neither harness measures that.
 
 ## 5. Update the guide
 
