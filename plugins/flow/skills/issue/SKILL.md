@@ -34,7 +34,7 @@ GOOD
 
 Before modifying anything or spawning seats, verify that cross-lab delegation works:
 
-- **In T3 Code**, call `orchestrator_capabilities` and confirm every provider you need for implementation and independent review reports `canRunCrossProviderChildTask: true`, with write access to `<repo>/.flow-worktrees/`. Also confirm your parent `runtimeMode` is at least as wide as any child you will spawn (`full-access` is required to spawn an `antigravity` child). Before claiming, pass `delegate` §1's Codex trust check, `node <plugin-root>/scripts/codex-trust.mjs` with exit 0. Codex skips an untrusted hook and says nothing, so without that exit a Codex child would run unheld.
+- **In T3 Code**, call `orchestrator_capabilities` and confirm every provider you need for implementation and independent review reports `canRunCrossProviderChildTask: true`, with write access to `<repo>/.flow-worktrees/`. Also confirm your parent `runtimeMode` is at least as wide as any child you will spawn (`full-access` is required to spawn a Gemini child on any Antigravity subscription). Before claiming, pass `delegate` §1's Codex trust check, `node <plugin-root>/scripts/codex-trust.mjs` with exit 0. Codex skips an untrusted hook and says nothing, so without that exit a Codex child would run unheld.
 - **Outside T3 Code**, cross-family delegation isn't available. Because `issue` requires cross-family review, stop before claiming or changing anything and tell the user to run it in T3 Code.
 
 If a required route fails preflight, stop without writing anything. A failed start must leave the issue claimable. Never waive independent review.

@@ -48,7 +48,7 @@ Inside T3 Code, Claude Code, Codex, and Antigravity (Gemini) orchestrators can e
 
 - Every delegated child gets the Seat Contract (through `T3CODE_THREAD_ID` at `SessionStart` on Claude and Antigravity, and through a `<flow-child>` marker on line 1 at `UserPromptSubmit` on Codex).
 - Flow's child guard (`hooks/scripts/child-guard.mjs` on Claude and Codex, `hooks/scripts/agy-guard.mjs` on Antigravity) holds delegated children to read-only T3/Context7 MCP tools and blocks spawns, human questions, `git push`, `gh` writes, and model CLIs.
-- Flow's parent guard requires `<flow-child>` on line 1, `role: "general"`, and an explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for Antigravity, never `inherit`) on every `delegate_task` call.
+- Flow's parent guard requires `<flow-child>` on line 1, `role: "general"`, and an explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for every registered local Antigravity account, never `inherit`) on every `delegate_task` call.
 - Code reviews run in a detached worktree. [The checker](plugins/flow/scripts/review-check.mjs) validates the pinned range, reported coverage and [finding format](plugins/flow/skills/delegate/SKILL.md). The reviewer names the promise, the caller and sequence that break it, the consequence and the evidence. The lead checks the claim independently.
 
 Outside T3 Code, Claude Code and Codex keep the charter, the guards, native same-family seats, and every executor; stages that require cross-family review stop before claiming and say to run in T3.

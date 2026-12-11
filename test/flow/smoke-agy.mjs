@@ -42,6 +42,16 @@ const env = {
   GIT_COMMITTER_NAME: 'flow smoke', GIT_COMMITTER_EMAIL: 'smoke@example.invalid',
 }
 
+const settings = join(env.HOME, '.t3', 'userdata', 'settings.json')
+mkdirSync(dirname(settings), { recursive: true })
+const providers = {
+  antigravity: { driver: 'antigravity' },
+  antigravity_antigravity_ultra: { driver: 'antigravity' },
+  secondAccount: { driver: 'antigravity' },
+  antigravity_fake: { driver: 'codex' },
+}
+writeFileSync(settings, JSON.stringify({ providerInstances: providers }))
+
 let checks = 0
 const ok = (line) => { checks += 1; console.log(`  ok: ${line}`) }
 const section = (line) => console.log(`\n${line}`)
@@ -177,7 +187,11 @@ try {
     denied(parent({ runtimeMode: 'auto', role: undefined }), /^flow delegate_task \(role\): .*Pass role "general"/, 'no role')
     assert.equal(delegate.role, undefined, 'the live delegate_task payload now names a role, so the no-role case above proves nothing')
     allowed(parent({ runtimeMode: 'auto' }), 'auto with role general and the marker')
-    allowed(parent({ runtimeMode: 'full-access', target: { providerInstanceId: 'antigravity' } }), 'full-access to antigravity')
+    for (const providerInstanceId of ['antigravity', 'antigravity_antigravity_ultra', 'secondAccount']) {
+      allowed(parent({ runtimeMode: 'full-access', target: { providerInstanceId } }), `full-access to ${providerInstanceId}`)
+      denied(parent({ runtimeMode: 'auto', target: { providerInstanceId } }), /^flow delegate_task \(Gemini\)/, 'Gemini needs full-access')
+    }
+    denied(parent({ runtimeMode: 'full-access', target: { providerInstanceId: 'antigravity_fake' } }), /^flow delegate_task \(full access\)/, 'wrong driver')
     ok('outside a child, delegate_task is denied without runtimeMode, with inherit, with full-access to anything but antigravity, without the marker on line 1, or with no role or one other than general, and allowed otherwise')
   }
 

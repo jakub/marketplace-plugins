@@ -41,6 +41,16 @@ const env = {
   GIT_COMMITTER_NAME: 'flow smoke', GIT_COMMITTER_EMAIL: 'smoke@example.invalid',
 }
 
+const settings = join(env.HOME, '.t3', 'userdata', 'settings.json')
+mkdirSync(dirname(settings), { recursive: true })
+const providers = {
+  antigravity: { driver: 'antigravity' },
+  antigravity_antigravity_ultra: { driver: 'antigravity' },
+  secondAccount: { driver: 'antigravity' },
+  antigravity_fake: { driver: 'codex' },
+}
+writeFileSync(settings, JSON.stringify({ providerInstances: providers }))
+
 let checks = 0
 const ok = (line) => { checks += 1; console.log(`  ok: ${line}`) }
 const section = (line) => console.log(`\n${line}`)
@@ -446,16 +456,30 @@ try {
     const send = (input) => guard('pre', host, preCall(host, randomUUID(), tool, input))
     const target = (providerInstanceId) => ({ providerInstanceId, model: 'm' })
 
-    const mode = /^flow delegate_task \(runtimeMode\): .*Pass runtimeMode "auto", or "full-access" when target\.providerInstanceId is "antigravity"\.$/
+    const mode = /^flow delegate_task \(runtimeMode\): .*Pass runtimeMode "auto", or "full-access" for a registered Antigravity instance\.$/
     for (const input of [{ task: TASK }, { task: TASK, runtimeMode: null }, { task: TASK, runtimeMode: 'inherit' }, { task: TASK, runtimeMode: 'inherit', target: target('antigravity') }, { task: 'no marker' }]) {
       denied(send(input), mode, `${host} ${JSON.stringify(input)}`)
     }
     denied(send({ task: TASK, runtimeMode: 7 }), /^flow delegate_task \(runtimeMode\): runtimeMode is not a string/, `${host} a runtimeMode that is no string`)
 
-    const full = /^flow delegate_task \(full access\): .*Pass runtimeMode "auto" for this target/
+    const full = /^flow delegate_task \(full access\): .*verified local Antigravity instance/
     for (const to of [target('codex'), target('claudeAgent'), target('glm'), target('Antigravity'), target(7), { model: 'm' }, 'antigravity', undefined]) {
       denied(send({ task: TASK, runtimeMode: 'full-access', ...(to === undefined ? {} : { target: to }) }), full, `${host} full-access to ${JSON.stringify(to)}`)
     }
+
+    const fullCall = (to, overrides = {}) => send({ task: TASK, role: 'general', runtimeMode: 'full-access', target: to, ...overrides })
+    for (const id of ['antigravity', 'antigravity_antigravity_ultra', 'secondAccount']) {
+      silent(fullCall(target(id)), `${host} full access to ${id}`)
+      for (const runtimeMode of ['auto', 'auto-accept-edits', 'approval-required']) {
+        denied(fullCall(target(id), { runtimeMode }), /^flow delegate_task \(Gemini\)/, `${host} ${runtimeMode} to ${id}`)
+      }
+    }
+    for (const to of [target('antigravity_fake'), target('antigravity_unknown'), { ...target('secondAccount'), environmentId: 'elsewhere' }, { ...target('codex'), driverKind: 'antigravity', model: 'gemini-4-neon' }, { ...target('secondAccount'), driverKind: 'codex' }]) {
+      denied(fullCall(to), full, `${host} unverified target`)
+    }
+    writeFileSync(settings, '{')
+    denied(fullCall(target('secondAccount')), full, `${host} invalid provider registry`)
+    writeFileSync(settings, JSON.stringify({ providerInstances: providers }))
 
     const role = /^flow delegate_task \(role\): .*Pass role "general", and name the role in the task text\.$/
     for (const name of ['implementation', 'research', 'review', 'design', 'test', 'General', '', null, 7]) {
@@ -477,8 +501,7 @@ try {
       { task: TASK, runtimeMode: 'auto' },
       { task: TASK, runtimeMode: 'auto', target: target('codex'), mode: 'async' },
       { task: TASK, runtimeMode: 'auto', target: target('claudeAgent') },
-      { task: TASK, runtimeMode: 'auto', target: target('antigravity') },
-      { task: TASK, runtimeMode: 'full-access', target: target('antigravity') },
+      { task: TASK, runtimeMode: 'full-access', target: { ...target('secondAccount'), driverKind: 'antigravity' } },
       { task: TASK, runtimeMode: 'full-access', target: { ...target('antigravity'), options: { thought_level: 'high' } } },
       { task: TASK, runtimeMode: 'approval-required' },
       { task: TASK, runtimeMode: 'auto-accept-edits', target: target('codex') },

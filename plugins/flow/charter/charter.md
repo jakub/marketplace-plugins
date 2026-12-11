@@ -32,7 +32,7 @@ Start with Opus 5.5 med for code, Sol 6.2 xhigh for independent review, Astra 6.
 
 ## Hosts
 
-Never call models through the shell. Set model and effort on every seat. In T3 Code read `delegate` before using `delegate_task` across families. Use `role: "general"`, `<flow-child>` alone on line 1 and explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for `antigravity`). Elsewhere use native same-family seats only. Stages requiring cross-family review stop before claiming or changing anything outside T3.
+Never call models through the shell. Set model and effort on every seat. In T3 Code read `delegate` before using `delegate_task` across families. Use `role: "general"`, `<flow-child>` alone on line 1 and explicit `runtimeMode` (`auto` for Claude and Codex, `full-access` for every Antigravity account, using its exact `providerInstanceId`). Elsewhere use native same-family seats only. Stages requiring cross-family review stop before claiming or changing anything outside T3.
 
 * Gemini has a broken `auto` permissions mode. Always spawn it Full Access instead.
 

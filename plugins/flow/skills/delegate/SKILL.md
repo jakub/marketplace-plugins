@@ -20,7 +20,7 @@ Call `orchestrator_capabilities` once per thread before your first `delegate_tas
 |---|---|---|---|---|
 | Claude | `claudeAgent` | `effort` | `auto` | `mcp__t3-code__` |
 | Codex | `codex` | `reasoningEffort` | `auto` | `mcp__t3_code__` |
-| Antigravity | `antigravity` | `thought_level` | `full-access` | `mcp_t3-code_` |
+| Antigravity | selected instance with `driverKind: "antigravity"` | `thought_level` | `full-access` | `mcp_t3-code_` |
 
 Before your first Codex child in a session, run the trust listing and require exit 0:
 
@@ -37,8 +37,8 @@ The listing checks the Codex install your shell sees, which is its `CODEX_HOME` 
 Flow's parent guard checks every `delegate_task` call on all three hosts and denies any call that breaks these rules:
 
 - **Marker.** Put `<flow-child>` alone on line 1 of `task` on every target, with no leading spaces or trailing text. Codex's prompt hook binds on that exact line, and Claude and Antigravity ignore it.
-- **Mode.** Always pass `runtimeMode` explicitly (`auto` for Claude and Codex, `full-access` for `antigravity`), never `inherit`. A child that inherits copies its parent's mode, and `full-access` is refused for any target other than `antigravity`.
-- **Parent >= child.** T3 rejects a child `runtimeMode` wider than the parent's, so spawning an `antigravity` child (`full-access`) requires a full-access parent thread.
+- **Mode.** Always pass `runtimeMode` explicitly (`auto` for Claude and Codex, `full-access` for every Antigravity subscription), never `inherit`. Copy the enabled provider's exact `providerInstanceId` from `orchestrator_capabilities`. The guard checks the registered driver. If it can't verify a Gemini target, stop and check the instance before delegating.
+- **Parent >= child.** T3 rejects a child `runtimeMode` wider than the parent's, so spawning any Antigravity child (`full-access`) requires a full-access parent thread.
 - **Role.** Pass `role: "general"` on every call. T3 prepends a role line ahead of `task` for any other role, which pushes `<flow-child>` off line 1, and a call with no role gets whatever T3's default is.
 - **Worktrees.** Never pass `isolation: "worktree"` for writers or reviews, because T3 branches it from the parent's `HEAD` instead of the claimed issue branch or pinned review commit. Point writers at the claimed issue worktree under `.flow-worktrees/` and tell them to commit with `git -C <worktree> commit -m "<msg>" -- <paths>`.
 - **Foreground.** Tell the child to stay in the foreground and report missing input in its reply (human question tools are denied in children).

@@ -15,8 +15,8 @@
 //   delegateTaskProblem   the parent rule, on every delegate_task call in every session.
 //                         - runtimeMode is named and is never `inherit`: a child that inherits
 //                           copies its parent's mode, full access included.
-//                         - `full-access` goes to the `antigravity` instance alone, whose `auto`
-//                           mode is broken.
+//                         - Every Antigravity subscription needs full-access. Check the registered
+//                           driver because callers can choose model names and instance labels.
 //                         - role is named and is `general`: for any other role T3 puts
 //                           "Act as the <role> sub-agent for this task." and an empty line ahead
 //                           of the task (taskPrompt, T3 0.1.13), which moves the marker off line 1.
@@ -61,6 +61,9 @@
 // run under, not a sandbox. It reads tool names and the plain forms of a shell command, as the
 // shell rules below say. Raw network egress and a same-user process are out of its reach.
 
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { CHILD_MARKER, t3Tool, t3ToolName, taskIsMarked } from './child-index.mjs'
 import { segments } from './hook-policy.mjs'
 
@@ -152,15 +155,31 @@ export function childCallProblem({ host, toolName, toolInput }) {
   return command === undefined ? null : shellProblem(command)
 }
 
+function isAntigravity(target) {
+  if (!plainObject(target) || typeof target.providerInstanceId !== 'string' || !target.providerInstanceId.trim()) return false
+  if (target.environmentId !== undefined || (target.driverKind !== undefined && target.driverKind !== 'antigravity')) return false
+  try {
+    const { providerInstances } = JSON.parse(readFileSync(join(homedir(), '.t3', 'userdata', 'settings.json'), 'utf8'))
+    return plainObject(providerInstances) && Object.hasOwn(providerInstances, target.providerInstanceId)
+      && providerInstances[target.providerInstanceId]?.driver === 'antigravity'
+  } catch {
+    return false
+  }
+}
+
 export function delegateTaskProblem(toolInput) {
   if (!plainObject(toolInput)) return 'flow delegate_task: the call could not be read, so it is refused.'
   const { runtimeMode, target, role, task } = toolInput
   if (runtimeMode === undefined || runtimeMode === null || runtimeMode === 'inherit') {
-    return 'flow delegate_task (runtimeMode): every delegate_task call names runtimeMode and never passes `inherit`, because a child that inherits copies its parent\'s mode, full access included. Pass runtimeMode "auto", or "full-access" when target.providerInstanceId is "antigravity".'
+    return 'flow delegate_task (runtimeMode): every delegate_task call names runtimeMode and never passes `inherit`, because a child that inherits copies its parent\'s mode, full access included. Pass runtimeMode "auto", or "full-access" for a registered Antigravity instance.'
   }
   if (typeof runtimeMode !== 'string') return 'flow delegate_task (runtimeMode): runtimeMode is not a string, so the call is refused. Pass runtimeMode "auto".'
-  if (runtimeMode === 'full-access' && !(plainObject(target) && target.providerInstanceId === 'antigravity')) {
-    return 'flow delegate_task (full access): runtimeMode "full-access" goes to the antigravity instance alone, whose auto mode is broken. Pass runtimeMode "auto" for this target, or name target.providerInstanceId "antigravity".'
+  const gemini = isAntigravity(target)
+  if (runtimeMode === 'full-access' && !gemini) {
+    return 'flow delegate_task (full access): full-access requires a verified local Antigravity instance. Check target.providerInstanceId against orchestrator_capabilities and the local T3 registry. Use "auto" for Claude or Codex.'
+  }
+  if (runtimeMode !== 'full-access' && (gemini || target?.driverKind === 'antigravity')) {
+    return 'flow delegate_task (Gemini): pass runtimeMode "full-access" and name the Antigravity providerInstanceId from orchestrator_capabilities.'
   }
   if (role !== 'general') {
     return `flow delegate_task (role): every delegate_task call names role "general". T3 puts "Act as the <role> sub-agent for this task." ahead of the task for any other role, which moves ${CHILD_MARKER} off line 1, and a call with no role gets whatever T3's default is. Pass role "general", and name the role in the task text.`
