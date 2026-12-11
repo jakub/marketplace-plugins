@@ -480,7 +480,9 @@ assert.equal(readerBlock(reader.replace(START, 'x').replace(END, START).replace(
 ok('claude/agents/reader.md holds REVIEW_INSTRUCTION byte for byte')
 
 const delegate = readFileSync(join(PLUGIN, 'skills', 'delegate', 'SKILL.md'), 'utf8')
-const example = JSON.parse(delegate.split('```json\n').at(-1).split('```')[0])
+assert.match(delegate, /\]\(review\.md\)/, 'delegate must link to the review instructions')
+const review = readFileSync(join(PLUGIN, 'skills', 'delegate', 'review.md'), 'utf8')
+const example = JSON.parse(review.split('```json\n').at(-1).split('```')[0])
 assert.deepEqual(validateResult(example), [])
 assert.deepEqual(Object.keys(example.findings[0]).sort(), [...FINDINGS_SCHEMA.properties.findings.items.required].sort())
 ok('the delegated review example matches the checked result format')
