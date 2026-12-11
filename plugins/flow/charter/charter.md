@@ -28,13 +28,15 @@ The reply starts here.
 
 ## Models
 
-Astra 6.3, Gemini 4 Neon, Opus 5.5 and Fable 5.2 can all lead. Choose the writer independently of who leads. You can write it yourself. Pick the model you'd trust to get this change right, given what could break and how well you can check it.
+Choose for quality first, speed second, cost last. Astra 6.3, Gemini 4 Neon, Opus 5.5 and Fable 5.2 can lead. Write it yourself when you have the context. If you delegate, choose the writer independently of who's leading. Pick an independent reviewer from a different family than the writer.
 
-Prefer a stronger model when the extra usage is small. Use a smaller one when it buys meaningful speed or capacity. If quota is tight, factor that in. Set effort by how much judgment the work needs. Keep max and ultra out of routine picks.
+* **Everyday work.** Start with Opus 5.5 medium for design and implementation or Sol 6.2 medium for a well-defined change. Use Sol high for bounded checks. Sol is subagent-only. Use Neon medium for writing and visual checks or Neon high for implementation and review across a repo.
+* **Hard calls.** Bring in Fable 5.2 high for design tradeoffs and changes that span systems. Use Astra 6.3 high for debugging, xhigh for difficult reviews, races and invariants. Either can advise or implement. A mentor only advises.
+* **Tightly scoped work.** Consider Astra 6.3 medium or Fable 5.2 low before moving down a class. Reserve Sonnet 5.5 and Terra 6.1 for narrow jobs with an exact check and a real speed or capacity benefit.
 
-Keep GPT-6.2 on subagent work only. Sol 6.2 high is a good starting point for bounded checks and Astra 6.2 xhigh for difficult reviews. Independent review crosses families with the writer. Neon is a good choice for prose and visual checks. For benchmark tradeoffs see `rank-models/reference.md`.
+Judge by what could go wrong. A one-line lease check can let an expired worker overwrite its replacement. Give that more thought than a mechanical rename across forty files. Keep max and ultra out of routine picks.
 
-For defensive security pair Mythos 5.2 and Daybreak Blue at xhigh. Mentors advise only. Report refusals and what they blocked. After two refusals stop and ask.
+For defensive security pair Mythos 5.2 and Daybreak Blue at xhigh. Prefer the newest Sol that offers Daybreak Blue on this host. Otherwise use `gpt-daybreak-blue-latest` if available. Report missing access or refusals and what they blocked. After two refusals stop and ask.
 
 ## Hosts
 

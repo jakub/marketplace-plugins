@@ -22,6 +22,8 @@ Call `orchestrator_capabilities` once per thread before your first `delegate_tas
 | Codex | `codex` | `reasoningEffort` | `auto` | `mcp__t3_code__` |
 | Antigravity | selected instance with `driverKind: "antigravity"` | `thought_level` | `full-access` | `mcp_t3-code_` |
 
+For Daybreak Blue, check the exact Codex model's `cyberAccessProgram` options in `orchestrator_capabilities`. Set `target.options.cyberAccessProgram` to `"daybreakBlue"` when listed. A Sol model offering only `standard` can't take that assignment. Check the alias the same way. If neither offers it, report the gap.
+
 Before your first Codex child in a session, run the trust listing and require exit 0:
 
 ```sh

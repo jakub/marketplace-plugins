@@ -1,17 +1,15 @@
 ---
 name: rank-models
-description: Refresh the model rankings and the charter's short list of starting picks from benchmark data, with one fixed procedure. Use when a new model ships, when the user asks to re-rank or retarget models, or when the as-of date is more than a quarter old.
+description: Refresh the charter's model guide from benchmarks and host capabilities. Use when the user asks to revisit the lineup or assess a new release.
 ---
 
 # Rank models
 
-The orchestrator needs a starting pick for each job. Keep the measurements here in `reference.md` so every seat doesn't have to interpret the benchmarks.
-
-Choose the lead model for how the user wants to collaborate. Choose a writer for the task, then pick a reviewer from a family that didn't write the change. A benchmark can inform those choices. It can't measure how the user likes to work with a model or how much subscription quota they have left.
+An orchestrator should be able to choose a writer or reviewer from the charter alone. Use this skill to revisit those choices. Keep the supporting evidence in `reference.md`.
 
 ## 1. Candidates
 
-Check which models and efforts the host offers. In T3 Code use `orchestrator_capabilities`. Record disabled providers separately. Compare OpenAI, Anthropic and Google. Keep Haiku, max, ultra and Fireworks out of the picks unless the user asks. A release with no comparable result can still be a conversation preference.
+Check which models and efforts the host offers. In T3 Code use `orchestrator_capabilities`. Record disabled providers separately. Compare OpenAI, Anthropic and Google. Leave retired releases out of the picks even if they're still available. Check Daybreak access per model on the host, since an alias doesn't tell you which release runs behind it. Keep Haiku, max, ultra and Fireworks out of the picks unless the user asks. A release with no comparable result can still be a conversation preference.
 
 Read the active choices in the charter and the evidence in `reference.md`. Keep the user's preferences for orchestration, taste, plan availability and specialist work. Ask about changes only after showing the evidence. For design, check [Code Arena WebDev](https://arena.ai/leaderboard?category=webdev) and [Design Arena](https://intelligence.ai/leaderboard/code/webapps) at the exact model and effort. Leave a missing rank or personal rating blank.
 
@@ -33,33 +31,22 @@ Write a temporary script outside the repository. On each AA release page decode 
 
 Show the raw table and Pareto chart via `plans:show` before applying preferences. If timings are missing, label a separate **quality and cost only** comparison. A row with missing time stays outside the timed roster. Never substitute a vendor speed claim, an older effort or overall index time.
 
-## 4. Build the per-lab Pareto roster
+## 4. Compare the candidates
 
-1. `Code` is the arithmetic mean of TB4 and FC2. `$/task` is the geometric mean of TB4 and FC2 task cost. `Min` is the comparable estimate from step 3. Keep full precision until display.
-2. **Two tie bands**, both policy tolerances: scores within 4 points tie, and times within 1.5× tie.
-3. Run Pareto elimination **inside each lab** so one lab never crowds out cross-lab diversity: a rung leaves if another rung in its lab scores at least as high and is either more than 1.5× faster, or within 1.5× and no more expensive.
-4. Group top-down within each lab (4-point band; among rungs within 1.5× of the group's fastest time, the cheapest wins). Also check the **time-first frontier** (fastest wins in the tie band) to identify chain-throughput picks such as `Fable 5.2 low`, `Sol 6.2 med` and `Astra 6.2 med`.
-5. With incomplete timing, show the strict quality and cost frontier separately for each harness. Remove a point only when another is at least as good on both measures and strictly better on one. For a provisional comparison within each lab, show the cheapest option within four points of its best score. Keep the timed picks separate.
-6. Keep the rows that explain real choices. A new release may help with writing or collaboration even when another effort has a slightly higher coding score.
+Compute `Code` as the arithmetic mean of the two AA scores and `$/task` as the geometric mean of their costs. Keep full precision until display.
 
-## 5. Apply the user's preferences
+Build a Pareto frontier within each lab for each harness. Keep a result unless another matches or beats it on every measured axis and beats it on at least one. Use quality, elapsed time and cost. With incomplete timings, show a separate quality and cost comparison. Don't infer a speed winner.
 
-Let the lead choose the writer. Keep strong models in consideration for small assignments. The user has enough capacity at current usage and values a better result over a small saving. Reserve no work for a particular smaller model. A measured speed advantage on a chain, many independent jobs or actual quota pressure can justify one.
+Choose the model most likely to get the job right. If you expect equally good results, prefer the faster one. Let cost break the remaining ties. Use the evidence closest to the job. If results disagree across harnesses, explain where each model did well. Neither harness tells you how many unreachable bugs a reviewer will report. For that, look at the findings that survived a reproduction attempt.
 
-Keep conversation preferences separate from eligibility for subagent work. Preserve cross-family review against the writer. Check the charter for specialist and mentor instructions. Ask before changing agreed roles, exclusions, effort recommendations or personal taste ratings. Never infer a subscription limit from benchmark dollars.
+## 5. Update the guide
 
-## 6. Update the recommendations
+Keep the charter's `## Models` self-contained. Give each tier a reason to use it, model versions and starting efforts. Consider a stronger model at lower effort before dropping a class. Check the actual effort's results. Keep small models for tightly bounded work with an independent check.
 
-Generate the table with a script from the extracted numbers, never by hand, so rounding agrees. Update `reference.md` beside this skill.
+Preserve the user's choices about who can lead, subagent-only models and specialist access. The lead may write the change. Independent review crosses families with the writer. Ask before changing agreed roles or exclusions.
 
-- **The table**: columns `Rung | Code | Min | $/task | AutoB | Halluc | Brief`, padded so raw markdown aligns, no outer pipes, text left-aligned, numbers right-aligned (`---: |`), and no trailing spaces. Order Anthropic, then OpenAI, then Google. Keep enough precision to show close scores. For a provisional comparison, show the native score and cost separately and identify missing timings.
-- **Above the table**: as-of date, the four AA axes and cost/time basis, and Cognition cross-check caveats.
-- **Below the table**, keep user preferences, override reasons and caveats.
+Generate a short table in `reference.md` from the extracted data. Keep only comparisons that explain a decision, with the date, sources and missing measurements. Benchmark costs don't measure subscription limits. Keep the full dataset out of the plugin.
 
-Update only the starting picks in `## Models` in `plugins/flow/charter/charter.md`. Leave the table here. A ranking tells the orchestrator whom to pick when it needs another perspective. It doesn't mandate a review panel.
+## 6. Verify and report
 
-Check every claim against the new numbers, and search `plugins/flow` for any stale model IDs or examples.
-
-## 7. Verify and report
-
-Run `node test/flow/smoke-charter.mjs` (and `node scripts/smoke-all.mjs` before pushing). `smoke-charter.mjs` fails over 9,500 characters. A rankings change needs no version bump. Report the old and new tables, each row change and override, cross-check caveats, and any unverified source.
+Check the guide against the measurements and host options. Search `plugins/flow` for stale IDs and examples. Run `node test/flow/smoke-charter.mjs` and, before pushing, `node scripts/smoke-all.mjs`. The expanded charter must fit in 9,500 characters. Report which choices changed, why and what remains unverified.

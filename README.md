@@ -39,7 +39,7 @@ The [charter](plugins/flow/charter/charter.md) gives the lead agent its authorit
 
 Suppose a user closes a tab while a confirmation is open. The next tab slides into the same spot. [Revalidate before acting](plugins/flow/principles/revalidate-before-acting.md) asks what the user actually approved. A writer can bind the confirmation to a file and revision. A reviewer can change the tabs before clicking and check which file changed. The same question applies to a worker whose lease expired during a write.
 
-Any of Astra 6.3, Neon, Opus and Fable can lead. The lead chooses who writes each change, including itself. When extra usage is small, favor the stronger model. Independent review still crosses families with the writer. The [benchmark table](plugins/flow/skills/rank-models/reference.md) lives with the ranking skill. Credit to @Theo for the idea.
+Any of Astra 6.3, Neon, Opus and Fable can lead. The lead chooses who writes each change, including itself. Choose for quality first, speed second, cost last. The [charter’s model guide](plugins/flow/charter/charter.md#models) gives starting points for everyday work, hard calls and tightly scoped tasks. Independent review crosses families with the writer. The [benchmark notes](plugins/flow/skills/rank-models/reference.md) explain the picks. Credit to @Theo for the idea.
 
 ### Cross-family delegation in T3 Code
 
@@ -69,7 +69,7 @@ When a target looks like a guess, prep asks [what sets the ceiling](plugins/flow
 Two supporting skills sit outside the pipeline:
 
 - [`hillclimb`](plugins/flow/skills/hillclimb/SKILL.md) agrees a workload, benchmark, target and constraints with you. It tries independent hypotheses in parallel and measures them one at a time. It keeps every attempt on a local branch, rejected ones included, and delivers a reviewed local branch. Pushing or opening a PR needs your go-ahead.
-- [`rank-models`](plugins/flow/skills/rank-models/SKILL.md) refreshes the reference table and updates the starting picks in the charter.
+- [`rank-models`](plugins/flow/skills/rank-models/SKILL.md) checks the benchmarks and refreshes the charter’s model guide.
 
 | Path | What's there |
 |---|---|
