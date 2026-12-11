@@ -40,7 +40,7 @@ The [charter](plugins/flow/charter/charter.md) gives the lead agent its authorit
 
 Suppose a user closes a tab while a confirmation is open. The next tab slides into the same spot. [Revalidate before acting](plugins/flow/principles/revalidate-before-acting.md) asks what the user actually approved. A writer can bind the confirmation to a file and revision. A reviewer can change the tabs before clicking and check which file changed. The same question applies to a worker whose lease expired during a write.
 
-The agent can handle a small change itself or bring in help for a specific question. Independent review still crosses model families. The [benchmark table](plugins/flow/skills/rank-models/reference.md) lives with the ranking skill. Credit to @Theo for the idea.
+Any of Astra 6.3, Neon, Opus and Fable can lead. The lead chooses who writes each change, including itself. When extra usage is small, favor the stronger model. Independent review still crosses families with the writer. The [benchmark table](plugins/flow/skills/rank-models/reference.md) lives with the ranking skill. Credit to @Theo for the idea.
 
 ### Cross-family delegation in T3 Code
 

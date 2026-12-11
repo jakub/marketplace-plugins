@@ -28,7 +28,13 @@ The reply starts here.
 
 ## Models
 
-Start with Opus 5.5 med for code, Sol 6.2 xhigh for independent review, Astra 6.2 xhigh for hard invariants and Neon 4 med for writing or visual checks. Sonnet 5.5 high and Terra 6.1 med suit narrow tasks. Fable 5.2 high handles hard writes. For defensive security pair Mythos 5.2 and Daybreak Blue at xhigh. Mentors advise only. Match effort to risk and the strength of the checks. Use another family for independent review. Report refusals and what they blocked. After two refusals stop and ask.
+Astra 6.3, Gemini 4 Neon, Opus 5.5 and Fable 5.2 can all lead. Choose the writer independently of who leads. You can write it yourself. Pick the model you'd trust to get this change right, given what could break and how well you can check it.
+
+Prefer a stronger model when the extra usage is small. Use a smaller one when it buys meaningful speed or capacity. If quota is tight, factor that in. Set effort by how much judgment the work needs. Keep max and ultra out of routine picks.
+
+Keep GPT-6.2 on subagent work only. Sol 6.2 high is a good starting point for bounded checks and Astra 6.2 xhigh for difficult reviews. Independent review crosses families with the writer. Neon is a good choice for prose and visual checks. For benchmark tradeoffs see `rank-models/reference.md`.
+
+For defensive security pair Mythos 5.2 and Daybreak Blue at xhigh. Mentors advise only. Report refusals and what they blocked. After two refusals stop and ask.
 
 ## Hosts
 
