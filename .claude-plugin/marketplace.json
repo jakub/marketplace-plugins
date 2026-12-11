@@ -35,13 +35,13 @@
       "source": "./plugins/grill"
     },
     {
-      "name": "unslop",
-      "description": "Two writing skills vendored from Lauren Tan's pstack (MIT): unslop cuts AI tells from any writing, technical-writing is the layered standard for docs a reader comes back to. Both model-invocable, no hooks.",
-      "version": "0.6.0",
+      "name": "writing",
+      "description": "Write and edit issues, pull requests, review replies, documentation, and design decisions for readers who missed the conversation.",
+      "version": "0.1.0",
       "author": {
         "name": "jakub"
       },
-      "source": "./plugins/unslop"
+      "source": "./plugins/writing"
     },
     {
       "name": "plans",

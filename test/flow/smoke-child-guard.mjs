@@ -280,7 +280,7 @@ try {
     for (const name of ALLOWED_MCP[host]) silent(role.child(name, { query: 'x' }), `${host} child ${name}`)
     for (const command of SHELL_ALLOWED) silent(role.child('Bash', { command }), `${host} child ${command}`)
     const edit = host === 'claude' ? ['Edit', { file_path: '/repo/a', old_string: 'a', new_string: 'b' }] : ['apply_patch', { command: '*** Begin Patch\n*** Add File: a\n+x\n*** End Patch' }]
-    for (const [name, input] of [['Read', { file_path: '/repo/README.md' }], ['Grep', { pattern: 'x' }], ['ToolSearch', { query: 'x' }], ['Skill', { skill: 'unslop:unslop' }], edit]) {
+    for (const [name, input] of [['Read', { file_path: '/repo/README.md' }], ['Grep', { pattern: 'x' }], ['ToolSearch', { query: 'x' }], ['Skill', { skill: 'writing:technical-writing' }], edit]) {
       silent(role.child(name, input), `${host} child ${name}`)
     }
     ok(`${host}: a child runs its ${ALLOWED_MCP[host].length} allowlisted MCP reads, gh reads, ordinary git, quoted prose about a denied command, and its file tools`)

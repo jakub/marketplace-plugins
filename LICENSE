@@ -20,5 +20,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Vendored components carry their own upstream MIT notices; see
-plugins/grill/NOTICE, plugins/unslop/NOTICE, and plugins/flow/NOTICE.
+Vendored components carry their own upstream MIT notices in
+plugins/grill/NOTICE, plugins/council/NOTICE, and plugins/flow/NOTICE.

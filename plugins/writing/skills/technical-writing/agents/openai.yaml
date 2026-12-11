@@ -1,0 +1,3 @@
+interface:
+  display_name: "Technical Writing"
+  short_description: "Draft issues, PRs, review replies, docs, and decisions"

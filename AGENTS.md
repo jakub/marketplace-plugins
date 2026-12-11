@@ -10,7 +10,7 @@ Run `node scripts/smoke-all.mjs` from the repo root. It runs every `test/*/smoke
 
 ## Versions
 
-Each plugin has one version, written in up to four places that must agree: `plugins/<name>/.claude-plugin/plugin.json`, its entry in the marketplace manifest, `plugins/<name>/.codex-plugin/plugin.json` when present, and `plugins/<name>/.antigravity-plugin/plugin.json` when present. When the human asks to bump a version, use `node scripts/bump-version.mjs <plugin> <version>` to update all of them in lockstep. The marketplace entry is the number that matters, because plugin managers name the cache directory after it. The description is mirrored across the same files. A Codex manifest exists only to point at `hooks` or `mcpServers`. Grill and unslop ship skills alone and have none, because Codex finds `skills/*/SKILL.md` by itself. `scripts/smoke-plugin-manifests.mjs` checks all of it, plus plugin hygiene (no test/fixture files or >512 KB blobs inside `plugins/`).
+Each plugin has one version, written in up to four places that must agree: `plugins/<name>/.claude-plugin/plugin.json`, its entry in the marketplace manifest, `plugins/<name>/.codex-plugin/plugin.json` when present, and `plugins/<name>/.antigravity-plugin/plugin.json` when present. When the human asks to bump a version, use `node scripts/bump-version.mjs <plugin> <version>` to update all of them in lockstep. The marketplace entry is the number that matters, because plugin managers name the cache directory after it. The description is mirrored across the same files. A Codex manifest exists only to point at `hooks` or `mcpServers`. Grill and writing ship skills alone and have none, because Codex finds `skills/*/SKILL.md` by itself. `scripts/smoke-plugin-manifests.mjs` checks all of it, plus plugin hygiene (no test/fixture files or >512 KB blobs inside `plugins/`).
 
 ## Testing an installed change
 
@@ -93,8 +93,12 @@ Two things not to add until the Codex event stream supports them:
 - A Codex repeated-failure nudge. PostToolUse carries no reliable failure status: on 0.149.1, a Bash command that exited 7 supplied `tool_response: ""`.
 - A Codex StopFailure lane. A nearby Codex event with a different meaning is not a compatibility layer.
 
+## Writing
+
+`writing:technical-writing` is a first-party skill with on-demand guides. Flow calls it by name when available. Keep required fields, workflow decisions, and publishing authority in Flow so each plugin works on its own. The Claude `implementer` can use Skill for writing. The `reader` has no Skill tool.
+
 ## Vendored skills
 
-`plugins/grill/skills/` comes from mattpocock/skills and `plugins/unslop/skills/` from Lauren Tan's pstack in cursor/plugins, both MIT. **Don't hand-edit a vendored file.** A local change is a patch under the plugin's `patches/`, so a re-sync stays mechanical. Each plugin's `NOTICE` holds the pin, the patches in order with one reason each, and the re-sync steps. Verify a re-sync by applying the chain to a fresh upstream copy and diffing against `skills/`: byte-identical or it is wrong.
+`plugins/grill/skills/` comes from mattpocock/skills and `plugins/council/skills/` from Theo Browne's tstack, both MIT. **Don't hand-edit a vendored file.** A local change is a patch under the plugin's `patches/`, so a re-sync stays mechanical. Each plugin's `NOTICE` holds the pin, the patches in order with one reason each, and the re-sync steps. Verify a re-sync by applying the chain to a fresh upstream copy and diffing against `skills/`: byte-identical or it is wrong.
 
-Grill carries three skills, the minimal closure of `grill-with-docs`; carrying a fourth is a decision, not a default. Unslop's two skills share one pin because upstream designed them as a pair. Upstream retires a rule by leaving its number as a gap, so **never renumber the rules**. Unslop's skills are reached by model invocation only, so a seat without the Skill tool gets no writing rules; `implementer` carries Skill for that reason.
+Grill carries the three skills that `grill-with-docs` needs. Adding a fourth requires a separate decision.

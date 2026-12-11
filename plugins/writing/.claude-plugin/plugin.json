@@ -1,0 +1,8 @@
+{
+  "name": "writing",
+  "version": "0.1.0",
+  "description": "Write and edit issues, pull requests, review replies, documentation, and design decisions for readers who missed the conversation.",
+  "author": {
+    "name": "jakub"
+  }
+}

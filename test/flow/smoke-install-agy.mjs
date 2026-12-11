@@ -72,7 +72,7 @@ try {
   const first = commit('flow with an agy manifest')
   const version = readJson(join(flow, '.antigravity-plugin', 'plugin.json')).version
 
-  const UNRELATED = { path: '/elsewhere/plugins', include_only: ['unslop', 'plans'] }
+  const UNRELATED = { path: '/elsewhere/plugins', include_only: ['writing', 'plans'] }
   const INHERITS = [{ path: '/shared/plugins.json', exclude: ['x'] }]
   mkdirSync(dirname(pluginsJson), { recursive: true })
   writeFileSync(pluginsJson, JSON.stringify({ inherits: INHERITS, entries: [UNRELATED] }, null, 2))
@@ -215,7 +215,7 @@ try {
 
   {
     const before = readFileSync(pluginsJson, 'utf8')
-    const foreign = { path: join(tmp, 'checkout', 'plugins'), include_only: ['flow', 'unslop'] }
+    const foreign = { path: join(tmp, 'checkout', 'plugins'), include_only: ['flow', 'writing'] }
     writeFileSync(pluginsJson, JSON.stringify({ ...JSON.parse(before), entries: [...JSON.parse(before).entries, foreign] }))
     const result = succeeded(install(), 'another entry that loads flow')
     assert.deepEqual(result.alsoLoadsFlow, [foreign.path])
@@ -224,7 +224,7 @@ try {
 
     const scanned = { path: join(repo, 'plugins') }
     const excluded = { path: join(repo, 'plugins'), exclude: ['flow'] }
-    const both = { path: join(tmp, 'checkout', 'plugins'), include_only: ['flow', 'unslop'], exclude: ['flow'] }
+    const both = { path: join(tmp, 'checkout', 'plugins'), include_only: ['flow', 'writing'], exclude: ['flow'] }
     writeFileSync(pluginsJson, JSON.stringify({ entries: [UNRELATED, scanned, excluded, both] }))
     assert.deepEqual(succeeded(install(), 'entries that exclude flow').alsoLoadsFlow, [scanned.path])
     writeFileSync(pluginsJson, before)

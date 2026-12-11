@@ -15,8 +15,7 @@ LOCAL MODIFICATIONS
 -------------------
 
 None. SKILL.md is byte-for-byte upstream, and there is no patches/ directory. A local
-change goes in as patches/0001-<slug>.patch, in the style of grill and unslop, and gets a
-line here.
+change goes in as patches/0001-<slug>.patch, as in grill. Record it here.
 
 RE-SYNCING
 ----------

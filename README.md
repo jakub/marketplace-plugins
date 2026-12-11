@@ -24,10 +24,16 @@ node plugins/flow/scripts/install-agy.mjs --ref <sha> --plugins-json ~/.t3/userd
 |---|---|---|
 | **flow** | `flow@jakub` | My main agentic development process, in four stages: `prep` (scope, design, refine) → `issue` (hands-off all the way to a locally reviewed, evidenced PR) → `babysit` (watch CI and code review bots until green) → `land` (final checks and a pinned squash merge). |
 | **grill** | `grill@jakub` | Used by `prep` to hammer out the issue design. Vendored from [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT). |
-| **unslop** | `unslop@jakub` | Cuts AI tells from writing, and uses Google house style for documentation. Vendored from [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack) (MIT). |
+| **writing** | `writing@jakub` | [Technical writing](plugins/writing/skills/technical-writing/SKILL.md) for issues, PRs, review replies, docs, and decisions. Inspired by [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack). |
 | **council** | `council@jakub` | Say "council" and the session brings in three reviewers, one strong model from each of three providers at high effort, scores each round out of 10, fixes what it agrees with and re-reviews until all three are satisfied. Results go in the PR description. Vendored from [Theo Browne's tstack](https://github.com/t3dotgg/tstack) (MIT). |
 | **gripe** | `gripe@jakub` | A circular filing cabinet for the agents. If they hit friction during a task, repeat errors, or are just unhappy about something, they're encouraged to file a gripe, or where possible, a Claude or Codex hook does it for them. |
 | **plans** | `plans@jakub` | Three skills for HTML output. <br><br>`show` picks where a visual goes: a Sketch in chat, an Inline render in the T3 thread, or a published Document.<br><br>`doc` writes explainer pages, such as plans, reviews and reports, in a technical-drawing look, with optional questions that return one markdown response, then builds and browser-checks them.<br><br>`publish` drives the [`plans`](https://github.com/jakub/plans) CLI to publish  artifacts on a self-hosted `plansd` server, under one delivery policy.<br><br>`publish` needs the `plans` CLI (`go install github.com/jakub/plans/cmd/plans@latest`), an API URL and token you configure yourself (there is no default server), and Node for `doc`, plus Chromium for its browser checks. |
+
+## writing
+
+Ask for an issue, a PR description, a review reply, documentation, or a decision record. The agent can pick up `writing:technical-writing` automatically. It reads the guide for that reader and leaves everyday chat alone.
+
+The guides follow one change through four questions. [What broke for the second account?](plugins/writing/skills/technical-writing/guides/issues.md) [What should I check before merging?](plugins/writing/skills/technical-writing/guides/pull-requests.md) [How do I use that account?](plugins/writing/skills/technical-writing/guides/documentation.md) [Why do we trust the registry?](plugins/writing/skills/technical-writing/guides/decisions.md)
 
 ## flow
 
