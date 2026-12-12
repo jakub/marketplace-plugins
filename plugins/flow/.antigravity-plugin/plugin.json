@@ -1,6 +1,6 @@
 {
   "name": "flow",
-  "version": "0.45.0",
+  "version": "0.45.1",
   "description": "Plan a change, open a reviewed PR, handle feedback and merge it with prep → issue → babysit → land. Includes the engineering charter and hooks.",
   "author": {
     "name": "jakub"
