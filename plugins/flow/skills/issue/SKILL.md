@@ -38,7 +38,7 @@ Check before any writes or delegation. If a route fails, leave the issue unclaim
 
 ## 2. Claim
 
-Run the claim from the canonical checkout. The tag push decides which run owns the issue. The command also publishes the initial branch and updates the issue, so check authorization first.
+Run the claim from the canonical checkout. The tag push decides which run owns the issue. The command also publishes the initial branch and updates the issue, so check authorization first. For a chain, use the explicit GitHub approval in your starting prompt through `babysit`, including journal entries before fix batches and pushes after review. Keep its limits across wakes. A land grant alone only covers merging.
 
 ```bash
 node <plugin-root>/scripts/issue-claim.mjs claim <N> [--kind feat|fix|chore] [--expect-body <sha256>] [--require-ancestor <sha>]...

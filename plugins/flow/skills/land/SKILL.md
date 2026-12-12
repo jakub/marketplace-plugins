@@ -41,6 +41,8 @@ For `threads-unresolved`, follow [babysit triage](../babysit/SKILL.md#triage) fo
 
 `$MAIN_WT` is the canonical checkout (the first entry in `git worktree list`, or wherever `main` is checked out).
 
+For a chain, leave extra issue closures, changes to other PRs and follow-up drafts for the final report unless separately authorized. Don’t pause retirement for those decisions. Keep the branch if a child PR still depends on it.
+
 1. **Child PRs.** Find open PRs based on `<head branch>` (`gh pr list --repo <repo> --base <head branch> --state open --json number,title`), retarget each to `<base>` (`pull_request_update` or `gh pr edit`) before step 5 deletes the branch, and note which ones need rebases.
 2. **Issues.** GitHub doesn't auto-close issues from `(#N)` in a squash commit. Close each open entry in `closingIssuesReferences` by URL (`gh issue close <url> --comment "Landed via PR #<pr> (<url>)."`). Scan the title, body, and head branch for other unnegated closing references and ask the user before closing any extras (always offering "close none"). Read each closure back with `gh issue view ... --json state` and report the final states.
 3. **Follow-up draft.** Check the PR body and top-level comments for `## follow-up draft` (real deferred work only). Ask whether to file or drop it: file with `FLOW_SANCTION=land gh issue create --repo <repo> --title ... --body ... --label needs-triage` (sanction inline so `no-backlog-guard` admits it), or reply on the PR noting it was intentionally dropped.
