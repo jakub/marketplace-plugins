@@ -13,8 +13,10 @@
 // little for its cost: a write under .git prompts for approval on Codex, and the claim tag already
 // turns away a duplicate worker.
 //
-// The request. The canonical form is `issues: #A, #B; after: #A -> #C; land: #A`: numbers ascend,
-// edges sort by parent then child, and `after:` and `land:` are left out when empty. The arrow form
+// The request. The canonical form is `issues: #A, #B; after: #A -> #B; land: #A`: numbers ascend,
+// edges sort by parent then child, and `after:` is left out when empty. New chains land every issue
+// unless an explicit list or arrow grant restricts them. An empty list prints as `land: none`.
+// Older confirmed footers omitted land: for manual merges. Keep their permissions and IDs. The arrow form
 // is segments split at `;` or a newline, each `#X -> #Y -> ...` (`→` or `->`), where a `land` token
 // straight after an issue grants that issue its land: `#A → land → #C` is the edge A→C and a grant
 // for A. An issue may repeat across segments, which is how a join is written. Both forms print back
@@ -128,7 +130,7 @@ const clip = (text) => JSON.stringify(String(text).slice(0, 80))
  * The request in canonical form, or { refusal }. Returns { canonical, chainId, issues, edges,
  * land, qualified }, where qualified lists every owner/name#N for the caller to hold to origin.
  */
-export function parseRequest(text) {
+export function parseRequest(text, { replay = false } = {}) {
   const refuse = (reason, detail, extra = {}) => ({ refusal: { reason, detail, ...extra } })
   const segments = String(text ?? '').split(/[;\n]/).map((s) => s.trim()).filter((s) => s !== '')
   if (segments.length === 0) return refuse('parse', 'the request names no issue')
@@ -143,6 +145,7 @@ export function parseRequest(text) {
   const edges = []
   const edgeKeys = new Set()
   const land = new Set()
+  let explicitLand = false
   /** null when the edge is new, else the refusal. */
   const addEdge = (parent, child) => {
     if (parent === child) return refuse('self-edge', `${tag(parent)} -> ${tag(child)} makes an issue wait on itself`)
@@ -180,7 +183,8 @@ export function parseRequest(text) {
       const wrong = addEdge(parent, child)
       if (wrong !== null) return wrong
     }
-    for (const item of items('land')) {
+    explicitLand = sections.has('land')
+    for (const item of sections.get('land') === 'none' ? [] : items('land')) {
       const n = ref(item)
       if (n === null) return refuse('parse', `${clip(item)} in land: is not an issue reference like #12`)
       if (land.has(n)) return refuse('duplicate', `${tag(n)} is in land: twice`)
@@ -215,6 +219,9 @@ export function parseRequest(text) {
   }
 
   const issues = [...nodes].sort(byNumber)
+  if (!replay && !explicitLand && land.size === 0) {
+    for (const n of issues) land.add(n)
+  }
   edges.sort((a, b) => a[0] - b[0] || a[1] - b[1])
   const children = new Map(issues.map((n) => [n, edges.filter(([p]) => p === n).map(([, c]) => c)]))
   // Depth-first from each issue in ascending order; a child still on the stack closes a cycle,
@@ -247,6 +254,7 @@ export function parseRequest(text) {
   const parts = [`issues: ${issues.map(tag).join(', ')}`]
   if (edges.length > 0) parts.push(`after: ${edges.map(([p, c]) => `${tag(p)} -> ${tag(c)}`).join(', ')}`)
   if (land.size > 0) parts.push(`land: ${[...land].sort(byNumber).map(tag).join(', ')}`)
+  else if (explicitLand) parts.push('land: none')
   const canonical = parts.join('; ')
   return { canonical, chainId: sha256(canonical).slice(0, 8), issues, edges, land, qualified }
 }
@@ -307,7 +315,7 @@ export function chainLedger({ argv, cwd, env = process.env, runGh }) {
       confirmedPairs.push([Number(m[1]), m[2]])
     }
   }
-  const parsed = parseRequest(requestArg)
+  const parsed = parseRequest(requestArg, { replay: confirmedArg !== null })
   if (parsed.refusal !== undefined) {
     const { reason, detail, ...extra } = parsed.refusal
     return refuse(reason, detail, extra)

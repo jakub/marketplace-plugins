@@ -6,7 +6,7 @@ allowed-tools: Bash(node ${CLAUDE_PLUGIN_ROOT}/scripts/chain-ledger.mjs *), Bash
 
 # chain
 
-Run independent issues together. Start a dependent only after its parents land. Each worker runs `issue` and `babysit`, then `land` only with a grant for that issue. As coordinator, start workers and report progress. Leave code, branches and merges to them.
+Run independent issues together. Start a dependent only after its parents land. By default each worker runs `issue`, `babysit` and `land`, including the last issue on each path. As coordinator, start workers and report progress. Leave code, branches and merges to them.
 
 - **In T3 Code**, coordinate from a user-started session at the canonical checkout root. A delegated child can't coordinate.
 - **Outside T3 Code**, report status from the ledger footer with worker liveness marked unknown. Launches require T3 Code.
@@ -15,12 +15,11 @@ For a status request, go to step 5. Checking status doesn't start or resume work
 
 ## 1. The request
 
-Only the user's request sets dependencies and merge permissions. A semicolon separates paths. Repeat an issue to join them. A `land` immediately after an issue grants permission to land that issue. These requests mean the same thing.
+Take dependencies and merge exceptions only from the user's request. A semicolon separates paths. Repeat an issue to join them.
 
-```text
-#333 → land → #335 → land; #334 → #335
-issues: #333, #334, #335; after: #333 -> #335, #334 -> #335; land: #333, #335
-```
+- `#333 → #335; #334 → #335` lands all three. #335 starts after both parents land.
+- If the user names specific issues to land, grant only those. In `#333 → land → #335; #334 → #335`, only #333 lands automatically. #335 waits for the user to merge #334.
+- For manual merges throughout, use `issues: #333, #334; land: none`. If the user holds back individual issues, put only the remaining numbers in `land:`.
 
 Run the ledger as preflight, before you launch anything or ask anything:
 
@@ -36,29 +35,15 @@ Read the JSON line and exit code.
 - **2** refuses the request. Report `reason`, `detail` and any `cycle`. Send `not-ready`, `blocked` and `no-acceptance-criteria` back through `prep`. Launch nothing.
 - **4** means origin, the default branch or login couldn't be read. Retry up to three times with backoff, then report the gap.
 
-## 2. Confirm once
+## 2. Confirm the batch once
 
-Before launching, show `chainId`, the canonical `request`, grants, dependencies waiting on a user merge, all warnings and which issues start now or queue. Ask once. Include the trust sentence in the example verbatim.
+Show the repo, `chainId`, canonical `request`, warnings, what starts now and what waits. Confirm the batch once before launching. Don't ask which issues to land. State any manual merges that will block dependents.
 
-BAD
+> Start chain `e5e74c72` in `github.com/jakub/trawl`?
+> `issues: #333, #334, #335; after: #333 -> #335, #334 -> #335; land: #333, #334, #335`
+> #333 and #334 start together. #335 follows both. Each worker lands its clean, reviewed PR through the merge gate without another prompt.
 
-> ❌ Start the chain for #333, #334 and #335? (Yes / No)
-
-GOOD
-
-> ✅ Chain `3f9a1c02` in `github.com/jakub/trawl`:
-> `issues: #333, #334, #335; after: #333 -> #335, #334 -> #335; land: #333, #335`
-> Lands: #333, #335.
-> Trust: a granted land merges the head babysit last called clean, through land's gate, without asking you.
-> Waits on your merge: #335 starts only after you merge #334's PR, because #334 has no land grant.
-> Warning: #335's body mentions #340, which isn't in the chain. It's not an edge.
-> Starts now: #333, #334.
->
-> 1. Start the chain (Recommended)
-> 2. Change the request
-> 3. Cancel
-
-After approval, rerun the ledger with `--confirmed` and a comma-separated list of `N:<bodySha256>` pairs from preflight. Skip null digests. If all are null, launch nothing. Save the returned `footer` for subsequent runs.
+After approval, rerun the ledger with the **canonical request returned by preflight** and `--confirmed` followed by a comma-separated list of `N:<bodySha256>` pairs from preflight. The canonical request records the exact grants for every wake. Skip null digests. If all are null, launch nothing. Save the returned `footer` for subsequent runs.
 
 A missing digest (`unconfirmed`) or changed body (`body-moved`) needs confirmation for that issue before launch. Show the user what changed. Update only the digests they confirmed. If you lose the confirmed command, show status and ask again.
 
@@ -73,7 +58,7 @@ Use `t3_thread_launch` with the following fields.
 - Set `title` to `[chain <id>] #N <issue title>` and `clientRequestId` to `chain-<id>-<N>`. Reuse the ID after a lost reply or error.
 - Set `runtimeMode` to `auto` or, for a worker that needs an Antigravity child, `full-access`. Stop if your own permissions can't support it.
 - Omit `workspaceStrategy`. The worker starts at the canonical checkout and creates the issue worktree when it claims.
-- Put the prompt below in `message`. Use the confirmed digest and one `--require-ancestor` flag per parent's `mergeCommit`. Omit the child marker because the worker leads its own session.
+- Put the prompt below in `message`. Use the node's `granted` value for the permission line, the confirmed digest and one `--require-ancestor` flag per parent's `mergeCommit`. Omit the child marker because the worker leads its own session.
 
 ```text
 Chain <id> in <host/owner/name>. The user's request, as they confirmed it:

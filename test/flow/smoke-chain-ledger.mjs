@@ -148,10 +148,13 @@ for (const [name, text, canonical] of [
   ['the canonical form, shuffled', 'land: #2, #1; after: #2 -> #3, #1 -> #3; issues: #4, #3, #2, #1', CANON],
   ['a trailing land grants the last issue', '#1 → #2 → land', 'issues: #1, #2; after: #1 -> #2; land: #2'],
   ['the trawl chain', '#333 → land → #334 → land → #335 → #336', 'issues: #333, #334, #335, #336; after: #333 -> #334, #334 -> #335, #335 -> #336; land: #333, #334'],
-  ['one issue, no edges, no land', '#5', 'issues: #5'],
+  ['one issue lands by default', '#5', 'issues: #5; land: #5'],
+  ['all paths and the final issue land by default', '#1 → #3; #2 → #3; #4', CANON + ', #3, #4'],
+  ['omitting land in a new issues list grants every issue', 'issues: #2, #1', 'issues: #1, #2; land: #1, #2'],
+  ['manual merges survive canonicalization', 'issues: #2, #1; land: none', 'issues: #1, #2; land: none'],
   ['numbers sort as numbers', '#10; #9 → land', 'issues: #9, #10; land: #9'],
   ['a qualified reference prints bare', 'jakub/demo#5 → land', 'issues: #5; land: #5'],
-  ['empty after: and land: are left out', 'issues: #2, #1; after: ; land:', 'issues: #1, #2'],
+  ['an explicit empty list grants nothing', 'issues: #2, #1; after: ; land:', 'issues: #1, #2; land: none'],
 ]) {
   const parsed = parseRequest(text)
   check(`${name}: canonical`, parsed.canonical === canonical, JSON.stringify(parsed))
@@ -231,7 +234,7 @@ for (const [name, argv] of [
   const q = run(w, st2, { request: '#1 → other/demo#2' })
   check('an owner/name#N from another repository is refused foreign-repo', q.code === 2 && q.json?.reason === 'foreign-repo' && st2.calls.length === 0, show(q))
   const cased = run(w, freshState({ issues: { 1: issue(1) } }), { repo: 'github.com/Jakub/Demo', request: 'JAKUB/demo#1' })
-  check('the repository compares case-insensitively and prints as origin spells it', cased.code === 0 && cased.json?.repo === PIN && cased.json?.request === 'issues: #1', show(cased))
+  check('the repository compares case-insensitively and prints as origin spells it', cased.code === 0 && cased.json?.repo === PIN && cased.json?.request === 'issues: #1; land: #1', show(cased))
 }
 {
   const dir = join(tmp, 'no-origin')
@@ -510,7 +513,8 @@ const cleanCase = (comments, { labels = [{ name: 'in-progress' }], request = '#1
 const H = hex('head-12')
 for (const [name, comments, opts, state, next] of [
   ['the login\'s clean line at the current head, granted', [cleanComment(12, H)], {}, 'clean', 'land'],
-  ['the same line, not granted', [cleanComment(12, H)], { request: '#1' }, 'clean', 'user-merge'],
+  ['a clean head lands by default', [cleanComment(12, H)], { request: '#1' }, 'clean', 'land'],
+  ['an explicit opt-out waits for the user', [cleanComment(12, H)], { request: 'issues: #1; land: none' }, 'clean', 'user-merge'],
   ['a clean line written with CRLF', [comment(`${ATTRIBUTION}babysit: clean #12 ${H}\n`.replaceAll('\n', '\r\n'))], {}, 'clean', 'land'],
   ['a blocked label outranks a clean line', [cleanComment(12, H)], { labels: [{ name: 'in-progress' }, { name: 'needs-rebase' }] }, 'parked:needs-rebase', 'user'],
   ['two blocked labels: the first in the contract\'s order', [], { labels: [{ name: 'deferred' }, { name: 'needs-human' }, { name: 'in-progress' }] }, 'parked:needs-human', 'user'],
@@ -620,6 +624,19 @@ console.log('\nslots, claims, early starts, dead parents and moved bodies')
 
 // ---------------------------------------------------------------------------------------------
 console.log('\nthe footer')
+{
+  const w = makeWorld()
+  const issues = { 1: issue(1), 2: issue(2) }
+  const confirmed = confirmAll(issues)
+  const request = 'issues: #1, #2; after: #1 -> #2'
+  const preflight = run(w, freshState({ issues }), { request })
+  const replay = run(w, freshState({ issues }), { request: preflight.json.request, confirmed })
+  check('new default grants survive confirmed replay', replay.json?.nodes?.every((x) => x.granted) &&
+    replay.json.chainId === preflight.json.chainId && replay.json.footer.includes('land: #1, #2'), show(replay))
+  const old = run(w, freshState({ issues }), { request, confirmed })
+  check('a saved no-grant footer keeps its original chain ID and grants nothing', old.json?.nodes?.every((x) => !x.granted) &&
+    old.json.chainId === sha256(request).slice(0, 8) && old.json.request === request, show(old))
+}
 {
   const w = makeWorld()
   const preflight = run(w, forkJoin(w), { request: FORK_JOIN })

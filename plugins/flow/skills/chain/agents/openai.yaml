@@ -1,4 +1,4 @@
 interface:
   display_name: "Chain"
-  short_description: "Run issues in dependency order and merge only those you approve"
-  default_prompt: "Use $flow:chain to run issues #<a> → land → #<b>."
+  short_description: "Run issues in dependency order and land clean PRs by default"
+  default_prompt: "Use $flow:chain to run issues #<a> → #<b>."
