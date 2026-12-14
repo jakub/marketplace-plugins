@@ -990,7 +990,9 @@ function inputs({ send, evaluate }) {
     const [k, code, vk, text] = KEYS[name]
     const m = Object.entries(MODIFIERS).reduce((s, [n, bit]) => (mods[n] ? s | bit : s), 0)
     const params = { key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...(m ? { modifiers: m } : {}) }
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...params, ...(text && !(m & 7) ? { text, unmodifiedText: text } : {}) })
+    // Chromium on macOS needs the native editing command for Ctrl+End to move the caret.
+    const edit = process.platform === 'darwin' && name === 'End' && m === MODIFIERS.ctrl ? { commands: ['moveToEndOfDocument'] } : {}
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', ...params, ...edit, ...(text && !(m & 7) ? { text, unmodifiedText: text } : {}) })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', ...params })
   }
   return { mouse, click, key }
