@@ -40,7 +40,7 @@ GOOD
 
 > ✅ `parse()` returns early on empty input at `src/frame.rs:88`, before the index this comment flags.
 
-A clean pass covers the full pinned diff, passes `scripts/review-check.mjs` and leaves no outstanding fix, unresolved in-scope claim or open user decision. A change needs fresh review. Rejecting a claim with evidence ends it. A green checker only establishes reported coverage and result shape.
+A clean pass covers the full pinned diff, passes `scripts/review-check.mjs` and leaves no outstanding fix, unresolved in-scope claim or open user decision. A change needs fresh review. Rejecting a claim with evidence ends it. A green checker only establishes reported coverage and result shape. For Flow issues, resolve every row in `conformance.attention` before calling the PR clean. Missing evidence leaves the promise unverified until you establish it or the user settles it.
 
 Open each reply with the charter's attribution note. Resolve only fixed or rejected threads.
 
@@ -60,7 +60,12 @@ Open each reply with the charter's attribution note. Resolve only fixed or rejec
 
 **Fix.** If the base moved, rebase first and reconsider which findings still hold. Fix accepted defects together in atomic commits. Run the checks in `issue` invariant 3. A conflict resolution or external commit always needs review.
 
-**Review.** Follow [the pinned review procedure](../delegate/review.md) and `issue` invariants 1 and 5 for cross-family coverage and clean passes. Give each reviewer the pinned base and head, the original requirement (include it for offline reviewers), intended caller, prior dispositions with reasons and authority, rejected alternatives and unavailable checks. Ask what the change breaks. Add a reviewer only for an independent question they can investigate. On later passes verify previous fixes and look for new consequences while still accounting for the whole diff. Leave settled choices alone without material new evidence.
+**Review.** Follow [the pinned review procedure](../delegate/review.md) and `issue` invariants 1 and 5 for cross-family coverage and clean passes. Give reviewers the pinned base and head, primary spec (include it for offline reviewers), intended caller, prior dispositions with reasons and authority, rejected alternatives and unavailable checks.
+
+- Ask the adversarial reviewer what the change breaks. On later passes verify previous fixes and look for new consequences while still accounting for the whole diff.
+- For a Flow issue, run [spec conformance](../delegate/conformance.md) alongside the first full review. Recheck affected promises when the head changes. Gather both reports before spending a fix batch. Conformance never adds a clean pass.
+
+Add other reviewers only for independent questions. Leave settled choices alone without material new evidence.
 
 **Stop.** Review the last allowed batch. If a real defect remains after three, report the trigger, consequence, evidence and decision needed. [Suspend](../issue/reference.md#suspending-a-run) before another edit. Once required coverage is complete and every remaining suggestion has been rejected with evidence, move on.
 

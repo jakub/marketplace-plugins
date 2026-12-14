@@ -442,7 +442,7 @@ export function chainLedger({ argv, cwd, env = process.env, runGh }) {
     }
     const wrong = readinessOf(n, fact.raw)
     if (wrong !== null) return refuse(wrong.reason, wrong.detail)
-    if (acceptanceCriteria(fact.raw.body) === null) return refuse('no-acceptance-criteria', `issue #${n} has no "## Acceptance Criteria" line with anything under it`)
+    if (acceptanceCriteria(fact.raw.body) === null) return refuse('no-acceptance-criteria', `issue #${n} needs a flat checklist under "## Acceptance Criteria"`)
   }
 
   // ---- reconciliation: one state per issue, first match wins.
@@ -476,7 +476,7 @@ export function chainLedger({ argv, cwd, env = process.env, runGh }) {
     else {
       // Only a confirmed chain gets here unadmitted. What the claim would refuse is never ready.
       const wrong = readinessOf(n, fact.raw) ?? (acceptanceCriteria(fact.raw.body) === null
-        ? { reason: 'no-acceptance-criteria', detail: `issue #${n} has no "## Acceptance Criteria" line with anything under it` } : null)
+        ? { reason: 'no-acceptance-criteria', detail: `issue #${n} needs a flat checklist under "## Acceptance Criteria"` } : null)
       if (wrong !== null) { state = 'unknown'; reason = wrong.reason; why.set(n, wrong.detail) }
       else if (confirmedArg !== null && !confirmed.has(n)) { state = 'waiting'; reason = 'unconfirmed' }
     }

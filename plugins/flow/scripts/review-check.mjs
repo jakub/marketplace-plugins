@@ -1,11 +1,17 @@
 #!/usr/bin/env node
-// review-check: do a reviewer's result files account for every file a diff changed?
+// review-check: do the reviews account for every changed file and every claimed criterion?
 //
 //   node review-check.mjs --base <rev> --head <rev> --result <file> [--result <file>]... [--repo <dir>]
+//     [--issue <issue.md> --ac-digest <claim digest> --conformance <file>]
+//
+// For a complete issue review, check one independent conformance report alongside the diff
+// results. Count top-level task items in the original section, in order. The digest binds those
+// ordinals to the claim. Which ADR decisions apply and whether the evidence holds take judgment.
+// An exit 0 can still carry findings and conformance.attention. Triage both before calling it clean.
 //
 // The orchestrator's brief names an absolute result path, the reviewer writes its JSON there, and
 // this script reads that file. It never reads stdin: a result retyped through a prompt is not the
-// reviewer's own record. Each result must match RESULT_SCHEMA in lib/review-contract.mjs, and its
+// reviewer's own record. Each result must match its schema in lib/review-contract.mjs, and its
 // `base` and `head` must be the full SHAs this run resolves --base and --head to: coverage
 // written for another range describes another diff, even where the two change the same paths.
 //
@@ -40,10 +46,10 @@
 // `./`), so `./a`, `a` and `<repo>/a` are one file. It names diff path P when it is P, or P, a
 // space and a note in parentheses; an exact match wins, otherwise the longest such P.
 //
-// stdout is one JSON report: {ok, base, head, expected, unaccounted, insufficient, binary, findings},
+// stdout is one JSON report: {ok, base, head, expected, unaccounted, insufficient, binary, findings, conformance?},
 // where `findings` summarizes total, in_scope, out_of_scope, probed, by_basis, and by_severity
 // across all supplied result files.
-// Exit 0 only when unaccounted and insufficient are both empty; 1 when either holds a path;
+// Exit 0 for complete coverage; 1 for a path gap or missing, duplicate or unexpected criterion;
 // 2 for bad usage, an unreadable or schema-invalid result (including `basis: "reproduced"` without
 // a probe command or any finding without `probe.observed`), a result written for another range, or
 // a diff git cannot produce.
@@ -51,9 +57,10 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BASIS, SEVERITY, validateResult } from '../lib/review-contract.mjs'
+import { BASIS, SEVERITY, validateConformance, validateResult } from '../lib/review-contract.mjs'
+import { acceptanceCriteria, bodyDigest } from './issue-claim.mjs'
 
-const USAGE = 'usage: review-check.mjs --base <rev> --head <rev> --result <file> [--result <file>]... [--repo <dir>]'
+const USAGE = 'usage: review-check.mjs --base <rev> --head <rev> --result <file> [--result <file>]... [--repo <dir>] [--issue <file> --ac-digest <sha256> --conformance <file>]'
 const SNIFF_BYTES = 8000
 const GIT_ENV = { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' }
 
@@ -64,12 +71,16 @@ function die(message, code = 2) {
 
 function parseArgs(argv) {
   const out = { result: [] }
+  const spec = ['--issue', '--ac-digest', '--conformance']
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i]
-    if (!['--base', '--head', '--result', '--repo'].includes(key) || argv[i + 1] === undefined) die(USAGE)
+    if (!['--base', '--head', '--result', '--repo', ...spec].includes(key) || !argv[i + 1]) die(USAGE)
     if (key === '--result') out.result.push(argv[i + 1])
+    else if (Object.hasOwn(out, key.slice(2))) die(`duplicate ${key}. ${USAGE}`)
     else out[key.slice(2)] = argv[i + 1]
   }
+  const supplied = spec.filter((key) => out[key.slice(2)])
+  if (supplied.length && supplied.length !== spec.length) die(USAGE)
   for (const need of ['base', 'head']) if (!out[need]) die(`--${need} is required. ${USAGE}`)
   if (out.result.length === 0) die(`--result is required. ${USAGE}`)
   return out
@@ -166,6 +177,40 @@ function summarizeFindings(results) {
   return { total, in_scope, out_of_scope, probed, by_basis, by_severity }
 }
 
+function readReview(file, validate, base, head) {
+  let result
+  try { result = JSON.parse(readFileSync(file, 'utf8')) } catch (error) { die(`cannot read the result file ${file}: ${error.message}`) }
+  const problems = validate(result)
+  if (problems.length) die(`the result file ${file} breaks the schema:\n${problems.slice(0, 10).join('\n')}`)
+  if (result.base !== base || result.head !== head) {
+    die(`the result file ${file} was written for ${result.base.slice(0, 80)}..${result.head.slice(0, 80)}, and this run checks ${base}..${head}. A result counts only for the range its base and head name by full SHA.`)
+  }
+  return result
+}
+
+function checkConformance(args, base, head) {
+  const review = readReview(args.conformance, validateConformance, base, head)
+  let criteria
+  try { criteria = acceptanceCriteria(readFileSync(args.issue, 'utf8')) } catch (error) { die(`cannot read issue: ${error.message}`) }
+  if (!criteria) die('expected a flat checklist under ## Acceptance Criteria in the original issue')
+  if (bodyDigest(criteria.section) !== args['ac-digest'] || review.acDigest !== args['ac-digest']) {
+    die('the issue section and conformance result must both match the claim acDigest')
+  }
+  const expected = criteria.ids
+  const seen = new Set()
+  const duplicates = new Set()
+  for (const { id } of review.criteria) {
+    if (seen.has(id)) duplicates.add(id)
+    seen.add(id)
+  }
+  const missing = expected.filter((id) => !seen.has(id))
+  const unexpected = [...seen].filter((id) => !expected.includes(id))
+  const attention = [...review.criteria, ...review.decisions]
+    .filter((row) => row.verdict !== 'met')
+    .map(({ id, source, verdict }) => ({ id: id ?? source, verdict }))
+  return { expected, missing, duplicate: [...duplicates], unexpected, attention }
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2))
   const repo = resolve(args.repo ?? process.cwd())
@@ -182,20 +227,13 @@ function main() {
   } catch (error) {
     die(`git could not produce the diff: ${String(error.stderr ?? error.message).split('\n')[0]}`)
   }
-  const results = args.result.map((file) => {
-    let result
-    try { result = JSON.parse(readFileSync(file, 'utf8')) } catch (error) { die(`cannot read the result file ${file}: ${error.message}`) }
-    const problems = validateResult(result)
-    if (problems.length) die(`the result file ${file} breaks the schema:\n${problems.slice(0, 10).join('\n')}`)
-    if (result.base !== base || result.head !== head) {
-      die(`the result file ${file} was written for ${result.base.slice(0, 80)}..${result.head.slice(0, 80)}, and this run checks ${base}..${head}. A result counts only for the range its base and head name by full SHA.`)
-    }
-    return result
-  })
+  const results = args.result.map((file) => readReview(file, validateResult, base, head))
   const { unaccounted, insufficient } = classify(results, root, text)
   const findings = summarizeFindings(results)
-  const ok = unaccounted.length === 0 && insufficient.length === 0
-  process.stdout.write(`${JSON.stringify({ ok, base, head, expected: text, unaccounted, insufficient, binary, findings }, null, 2)}\n`)
+  const conformance = args.conformance ? checkConformance(args, base, head) : undefined
+  const complete = !conformance || [conformance.missing, conformance.duplicate, conformance.unexpected].every((ids) => ids.length === 0)
+  const ok = unaccounted.length === 0 && insufficient.length === 0 && complete
+  process.stdout.write(`${JSON.stringify({ ok, base, head, expected: text, unaccounted, insufficient, binary, findings, conformance }, null, 2)}\n`)
   process.exit(ok ? 0 : 1)
 }
 

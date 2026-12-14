@@ -44,7 +44,7 @@ Run the claim from the canonical checkout. The tag push decides which run owns t
 node <plugin-root>/scripts/issue-claim.mjs claim <N> [--kind feat|fix|chore] [--expect-body <sha256>] [--require-ancestor <sha>]...
 ```
 
-Pass `--expect-body` and `--require-ancestor` from a chain prompt unchanged. On `claimed`, record `base`, `branch`, `worktree`, `head` and `acDigest`. Judge the work against that snapshot of `## Acceptance Criteria`. For any other result, follow [claim outcomes and retries](reference.md#claim-outcomes-and-retries).
+Pass `--expect-body` and `--require-ancestor` from a chain prompt unchanged. On `claimed`, record `base`, `branch`, `worktree`, `head` and `acDigest`. Keep the original body at `<worktree>/.flow-scratch/issue.md` intact. The claim saved it there and hashed its `## Acceptance Criteria` section for review. For any other result, follow [claim outcomes and retries](reference.md#claim-outcomes-and-retries).
 
 ## 3. Journal
 
@@ -67,9 +67,9 @@ Before any review fix batch, including early reviews, use `babysit` §Rounds to 
 ## 5. Invariants
 
 1. **Independent coverage.** Every changed file gets adversarial review from a family that didn't write it. Different families may cover different files. Inspect binary changes directly since the checker sets them aside.
-2. **Review the promise.** Use `babysit` §Rounds for the brief and §Triage for every finding, including a failing reviewer test. Give reviewers the primary spec so they can challenge a mistaken brief.
+2. **Review the promise.** Require [spec conformance](../delegate/conformance.md) on the first complete implementation. A whole feature can be missing from a fully reviewed diff. Use `babysit` §Rounds for both briefs and §Triage for every gap, including a failing reviewer test.
 3. **Verify checks on the synced head.** CI counts as green only on a synced head (`local SHA == PR headRefOid`) that you read directly. Before pushing, run checkpoint tests and the commands in the repo's `AGENTS.md`/`CLAUDE.md`. Leave remaining suites to CI only if pre-flight mapped the exact job and matrix, and run any skipped, path-filtered, or unreadable CI job locally before calling the head validated. If the repo has no CI, run everything locally (`land` still refuses `ci-unknown`).
-4. **Reproducible evidence per criterion.** Use one row per original criterion in the PR evidence ledger. Give the verdict, a test, script or artifact available from the merged repo, and a browser link to the result. For UI changes follow `babysit` §Show it.
+4. **Reproducible evidence per criterion.** Reconcile the independent verdicts with the writer's evidence before opening the PR. Use one row per original criterion in the PR evidence ledger. Give the verdict, a test, script or artifact available from the merged repo, and a browser link to the result. For UI changes follow `babysit` §Show it.
 5. **Clean review.** One clean cross-family pass for `low` and `standard` risk. Default to `standard`. For `high`, require two consecutive clean passes from different seats on that head, including a security reviewer. Each pass must cover the full pinned diff and pass `review-check.mjs` (`delegate` §3). Use `babysit` §Rounds for the shared limit. An early review can catch a bad premise but never counts as final coverage (`reference.md` §Early checkpoint review).
 6. **One writer per file.** Give concurrent writers disjoint file ownership and stage paths explicitly. Put uncommitted scratch in `<wt>/.flow-scratch/` (git-ignored and retired by `land`), never `/tmp`. Delegated T3 writers commit their own paths with `git -C <wt> commit -m "<msg>" -- <paths>`.
 7. **Missing results.** Follow the charter for refusals. A missing result leaves the work unverified. If you can't obtain a required review, suspend and say which check is missing.

@@ -10,12 +10,13 @@
 //
 // Run: node test/flow/smoke-review-check.mjs
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FINDINGS_SCHEMA, REVIEW_INSTRUCTION, validateResult } from '../../plugins/flow/lib/review-contract.mjs'
+import { FINDINGS_SCHEMA, REVIEW_INSTRUCTION, validateConformance, validateResult } from '../../plugins/flow/lib/review-contract.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const PLUGIN = join(ROOT, 'plugins', 'flow')
@@ -53,8 +54,8 @@ const resultFile = (value) => {
   writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value))
   return file
 }
-function runFiles(dir, base, head, files, extra = {}) {
-  const child = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, ...files.flatMap((file) => ['--result', file]), '--repo', dir], { encoding: 'utf8', env: { ...env, ...extra }, input: 'ignored stdin' })
+function runFiles(dir, base, head, files, extra = {}, flags = []) {
+  const child = spawnSync(process.execPath, [SCRIPT, '--base', base, '--head', head, ...files.flatMap((file) => ['--result', file]), '--repo', dir, ...flags], { encoding: 'utf8', env: { ...env, ...extra }, input: 'ignored stdin' })
   let report = null
   try { report = JSON.parse(child.stdout) } catch {}
   return { status: child.status, report, stderr: child.stderr }
@@ -80,6 +81,60 @@ git(dir, 'rm', '-q', 'gone.txt')
 const head = commit(dir, 'change')
 const TEXT = ['a.txt', 'gone.txt', 'moved.txt', 'old.txt', 'src/new.txt']
 
+{
+  const section = '## Acceptance Criteria\r\n\r\n- [ ] Keep the original.  \r\n  - evidence: retry\r\n- [x] Report failure.\r\n'
+  const digest = (text) => createHash('sha256').update(text).digest('hex')
+  const acDigest = digest(section)
+  const issue = resultFile(`Why\r\n${section}## Notes\r\n- [ ] later`)
+  const full = resultFile({ base, head, ...result(TEXT) })
+  const criteria = [
+    { id: 'AC1', verdict: 'met', evidence: 'retry preserves bytes in retry_test' },
+    { id: 'AC2', verdict: 'met', evidence: 'retry_test observes exit 1' },
+  ]
+  const decision = { source: 'ADR 7 §2', obligation: 'atomic replacement', verdict: 'met', evidence: 'save:18 renames on success' }
+  const spec = { base, head, acDigest, criteria, decisions: [decision] }
+  const flags = ['--issue', issue, '--ac-digest', acDigest, '--conformance', resultFile(spec)]
+  const check = (args, files = [full]) => runFiles(dir, base, head, files, {}, args)
+  const review = (over) => check([...flags.slice(0, -1), resultFile({ ...spec, ...over })])
+  const clean = check(flags)
+  assert.equal(clean.status, 0, clean.stderr)
+  assert.deepEqual(clean.report.conformance.expected, ['AC1', 'AC2'])
+  assert.deepEqual(clean.report.conformance.attention, [])
+  assert.equal(review({ decisions: [] }).status, 0)
+  for (const [key, rows, gap] of [
+    ['missing', criteria.slice(0, 1), 'AC2'],
+    ['duplicate', [...criteria, criteria[0]], 'AC1'],
+    ['unexpected', [...criteria, { ...criteria[0], id: 'AC3' }], 'AC3'],
+  ]) {
+    const r = review({ criteria: rows })
+    assert.equal(r.status, 1, key)
+    assert.deepEqual(r.report.conformance[key], [gap])
+    assert.equal(r.report.ok, false)
+  }
+  for (const verdict of ['missing', 'violated', 'partial', 'unverified', 'out-of-scope']) {
+    const r = review({ criteria: [criteria[0], { ...criteria[1], verdict }], decisions: [{ ...decision, verdict }] })
+    assert.equal(r.status, 0, 'a complete report can still demand triage')
+    assert.deepEqual(r.report.conformance.attention, [{ id: 'AC2', verdict }, { id: 'ADR 7 §2', verdict }])
+  }
+  const short = resultFile({ base, head, ...result(TEXT.slice(1)) })
+  assert.equal(check(flags, [short]).status, 1)
+  assert.equal(check(flags, [short, full]).status, 0)
+  assert.equal(check(flags, []).status, 2)
+  assert.equal(check([], [flags.at(-1)]).status, 2)
+  for (const bad of [
+    { base: head }, { head: base }, { acDigest: '0'.repeat(64) }, { decisions: null }, { coverage: {} },
+    { decisions: [{ ...decision, source: ' ' }] }, { decisions: [{ ...decision, obligation: '' }] },
+    { criteria: [{ ...criteria[0], evidence: ' ' }] }, { criteria: [{ ...criteria[0], verdict: 'green' }] },
+  ]) assert.equal(review(bad).status, 2, JSON.stringify(bad))
+  for (const args of [flags.slice(0, 4), flags.slice(2), flags.slice(4), [...flags, ...flags.slice(4)],
+    ['--issue', resultFile(section.trim()), ...flags.slice(2)], ['--issue', resultFile(''), ...flags.slice(2)]]) {
+    assert.equal(check(args).status, 2, JSON.stringify(args))
+  }
+  for (const body of ['## Acceptance Criteria\nplain text', section + '- skipped', section + '- [ ]   ']) {
+    assert.equal(check(['--issue', resultFile(body), '--ac-digest', digest(body), '--conformance', resultFile({ ...spec, acDigest: digest(body) })]).status, 2)
+  }
+  ok('issue review checks the original digest, exact criterion coverage and decision evidence separately from file coverage')
+}
 {
   const r = run(dir, base, head, result([...TEXT]))
   assert.equal(r.status, 0, r.stderr)
@@ -486,3 +541,7 @@ const example = JSON.parse(review.split('```json\n').at(-1).split('```')[0])
 assert.deepEqual(validateResult(example), [])
 assert.deepEqual(Object.keys(example.findings[0]).sort(), [...FINDINGS_SCHEMA.properties.findings.items.required].sort())
 ok('the delegated review example matches the checked result format')
+
+const conformance = readFileSync(join(PLUGIN, 'skills', 'delegate', 'conformance.md'), 'utf8')
+assert.deepEqual(validateConformance(JSON.parse(conformance.split('```json\n')[1].split('```')[0])), [])
+ok('the conformance example matches the independent result format')

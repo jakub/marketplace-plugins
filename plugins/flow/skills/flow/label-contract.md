@@ -31,7 +31,7 @@ Check all six before marking an issue ready.
 
 1. **Goal.** Someone new to the project can tell who's affected and what should change.
 2. **Approach.** Record agreed decisions and link lasting ones to ADRs, or say which choices the implementer can make.
-3. **Evidence.** Use exactly `## Acceptance Criteria`. The claim snapshots that section and refuses other casing with `no-acceptance-criteria`. Each `- [ ]` item has an `evidence:` sub-bullet naming a repeatable check with a result a reviewer can open in a browser.
+3. **Evidence.** Use one `## Acceptance Criteria` section with a flat checklist. Start each `- [ ]` item at the left margin and indent its `evidence:` sub-bullet naming a repeatable check with a result a reviewer can open in a browser. Claim and review use that order to identify each criterion.
 4. **Open questions.** Resolve design questions and clear `needs-triage` and any blocking labels before work starts.
 5. **Scope.** The work fits one repository and one PR.
 6. **Prior work.** Link relevant closed or `wontfix` issues and explain what changed before revisiting a decision.

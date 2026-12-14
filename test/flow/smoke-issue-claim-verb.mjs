@@ -142,7 +142,9 @@ let happyCalls = null
   check('the container is private and ignored', (lstatSync(join(w.repo, '.flow-worktrees')).mode & 0o777) === 0o700 &&
     readFileSync(join(w.gitDir, 'info', 'exclude'), 'utf8').split('\n').includes('/.flow-worktrees/'), 'container or exclude')
   // The scratch line lives in the common exclude file, so it binds inside the issue worktree too.
-  mkdirSync(join(w.path(), '.flow-scratch'))
+  const snapshot = join(w.path(), '.flow-scratch', 'issue.md')
+  check('the entire original body is available for review, byte for byte and private', readFileSync(snapshot, 'utf8') === BODY &&
+    (lstatSync(snapshot).mode & 0o777) === 0o600)
   writeFileSync(join(w.path(), '.flow-scratch', 'notes.md'), 'a note\n')
   check('scratch inside the issue worktree is ignored there', readFileSync(join(w.gitDir, 'info', 'exclude'), 'utf8').split('\n').includes('/.flow-scratch/') &&
     git(w.path(), 'status', '--porcelain', '--untracked-files=all') === '', git(w.path(), 'status', '--porcelain', '--untracked-files=all'))
@@ -178,6 +180,8 @@ const refusals = [
   ['a blocker beside the ready label', 'blocked', { issue: { labels: [{ name: 'ready-for-agent' }, { name: 'needs-human' }] } }],
   ['no acceptance criteria heading', 'no-acceptance-criteria', { issue: { body: 'Why.\n\n## Acceptance criteria\n\n- [ ] lower case\n' } }],
   ['an empty acceptance criteria section', 'no-acceptance-criteria', { issue: { body: `Why.\n\n## Acceptance Criteria\n\n## Notes\n` } }],
+  ['nested checklist', 'no-acceptance-criteria', { issue: { body: AC + '  - [ ] second obligation' } }],
+  ['two acceptance sections', 'no-acceptance-criteria', { issue: { body: BODY + AC } }],
   ['an empty title', 'bad-slug', { issue: { title: '   ' } }],
 ]
 for (const [name, reason, over] of refusals) {
@@ -277,6 +281,33 @@ for (const [name, where, plant] of [
   const w = makeWorld('closed-under-tag')
   const r = run(w, freshState({ viewAt: { 1: { ...freshState().issue, state: 'CLOSED' } } }))
   check('an issue closed between the reads is refused under the tag, and the tag goes back', r.code === 2 && r.json?.reason === 'issue-closed' && refSha(w.origin, TAG) === null, r.stdout)
+}
+
+{
+  const w = makeWorld('changed-during-claim')
+  const before = allRefs(w.origin)
+  const r = run(w, freshState({ viewAt: { 1: { ...freshState().issue, body: BODY + 'Changed scope' } } }))
+  check('a moved body cannot supply a different brief, even outside a chain', r.json?.reason === 'body-moved' && untouched(w, r, before), r.stdout)
+}
+{
+  const w = makeWorld('scratch-symlink')
+  symlinkSync(w.dir, join(w.repo, '.flow-scratch'))
+  git(w.repo, 'add', '.flow-scratch')
+  advanceMain(w)
+  const before = allRefs(w.origin)
+  const r = run(w)
+  check('a scratch symlink stops the claim before publication and leaves no snapshot or claim behind',
+    r.json?.reason === 'issue-snapshot' && !existsSync(join(w.dir, 'issue.md')) && untouched(w, r, before), r.stdout)
+}
+{
+  const w = makeWorld('scratch-unignored')
+  writeFileSync(join(w.repo, '.gitignore'), '!/.flow-scratch/\n')
+  git(w.repo, 'add', '.gitignore')
+  advanceMain(w)
+  const before = allRefs(w.origin)
+  const r = run(w)
+  check('a repository that unignores scratch cannot expose the issue body',
+    r.json?.reason === 'issue-snapshot' && !existsSync(w.path()) && untouched(w, r, before), r.stdout)
 }
 
 console.log('\nthe chain flags: the body and the parents, checked under the tag')

@@ -9,12 +9,13 @@
 // exactly one `*` line for the ref is a loss, and the remote is re-read to say whose.
 //
 // The run: read the issue (open, ready-for-agent as its sole lifecycle label, an exact
-// `## Acceptance Criteria` section with content, digested); scan this clone's worktrees and
+// `## Acceptance Criteria` checklist, digested); scan this clone's worktrees and
 // branches, origin's branches and every open pull request for a live run; fetch and take the
 // tag; scan and read the issue again under it; check what a chain asked for; add the worktree
 // and branch at the tagged SHA under <root>/.flow-worktrees/, with `/.flow-worktrees/` and
 // `/.flow-scratch/` in the repository's .git/info/exclude, the second for the run's uncommitted
-// files, which land retires with the worktree; push the branch; move the labels and read them
+// files, which land retires with the worktree; save the body as .flow-scratch/issue.md for
+// independent review; push the branch; move the labels and read them
 // back; drop the tag. The branch reaches origin before the labels move, because the pushed
 // branch is what every later scan finds once the tag is gone, and no scan reads a label.
 //
@@ -37,7 +38,7 @@
 // only at the SHA this run created it at, and origin re-checks that object at delete time.
 
 import { createHash } from 'node:crypto'
-import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs'
+import { lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -207,10 +208,22 @@ export const readinessOf = (issueNumber, read) => {
   return null
 }
 
+// Prep writes a flat checklist with indented evidence. Refuse ambiguous lists up front so a
+// reviewer can't get complete coverage by silently skipping a differently formatted criterion.
+function criterionIds(section) {
+  const ids = []
+  for (const line of section.split(/\r?\n/).slice(1)) {
+    if (!line.trim()) continue
+    if (/^- \[[ xX]\]\s+\S/.test(line)) ids.push(`AC${ids.length + 1}`)
+    else if (!ids.length || !/^\s/.test(line) || /^\s+(?:[-*+]|\d+[.)])\s+\[[ xX]\]/.test(line)) return []
+  }
+  return ids
+}
+
 /**
  * The exact bytes from the `## Acceptance Criteria` line to the next `## ` heading, untrimmed,
  * since the digest is what the run is judged against. A trailing \r is ignored for the match and
- * kept in the digest. A heading with nothing under it is no section.
+ * kept in the digest. The section must give review-check an unambiguous checklist.
  */
 export const acceptanceCriteria = (body) => {
   const text = String(body ?? '')
@@ -219,13 +232,16 @@ export const acceptanceCriteria = (body) => {
   let end = text.length
   for (const raw of text.split('\n')) {
     const bare = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-    if (start < 0 && bare === AC_HEADING) start = offset
-    else if (start >= 0 && bare.startsWith('## ')) { end = offset; break }
+    if (bare === AC_HEADING) {
+      if (start >= 0) return null
+      start = offset
+    } else if (start >= 0 && end === text.length && bare.startsWith('## ')) end = offset
     offset += raw.length + 1
   }
   if (start < 0) return null
   const section = text.slice(start, end)
-  return section.split('\n').slice(1).some((l) => l.trim() !== '') ? section : null
+  const ids = criterionIds(section)
+  return ids.length ? { section, ids } : null
 }
 
 /**
@@ -345,9 +361,9 @@ export function issueClaim({ argv, cwd, env = {}, runGh }) {
   if (first.problem) return settle('unknown', 'issue-unreadable', first.problem)
   const wrong = readinessOf(issue, first)
   if (wrong !== null) return settle('refused', wrong.reason, wrong.detail, { extra: wrong.extra })
-  const section = acceptanceCriteria(first.issue.body)
-  if (section === null) return settle('refused', 'no-acceptance-criteria', `issue #${issue} has no "${AC_HEADING}" line with anything under it`)
-  const acDigest = sha256(section)
+  const criteria = acceptanceCriteria(first.issue.body)
+  if (criteria === null) return settle('refused', 'no-acceptance-criteria', `issue #${issue} needs "${AC_HEADING}" with top-level "- [ ]" items and indented details`)
+  const acDigest = sha256(criteria.section)
   const kind = kindArg ?? kindFromLabels(first.labels)
   const slug = slugify(first.issue.title)
   if (slug === '') return settle('refused', 'bad-slug', `the title of issue #${issue} is empty, so there is nothing to name a branch after`)
@@ -478,6 +494,7 @@ export function issueClaim({ argv, cwd, env = {}, runGh }) {
     const now = bodyDigest(reread.issue.body)
     if (now !== expectBody) return standDown('refused', 'body-moved', `the body of issue #${issue} digests to ${now.slice(0, 12)}, not the confirmed ${expectBody.slice(0, 12)}`)
   }
+  if (first.issue.body !== reread.issue.body) return standDown('refused', 'body-moved', `the body of issue #${issue} changed during the claim`)
   for (const sha of ancestors) {
     const missing = `the base ${baseSha.slice(0, 12)} does not contain ${sha.slice(0, 12)}`
     // git dies 128 for an absent object and for one that isn't a commit. Anything else is no
@@ -513,6 +530,16 @@ export function issueClaim({ argv, cwd, env = {}, runGh }) {
   const entry = listed.code === 0 ? parseWorktrees(listed.stdout).find((e) => e.path === worktree) : undefined
   if (entry?.branch !== `refs/heads/${branch}`) {
     return standDown('refused', 'worktree-add', `git reported adding ${worktree}, but that path and branch did not read back from the worktree list`, { added: true })
+  }
+  // Never overwrite a checkout's files or follow a pre-existing scratch symlink. A repository
+  // .gitignore can override info/exclude, so check the actual destination before copying the body.
+  try {
+    const scratch = join(worktree, '.flow-scratch')
+    mkdirSync(scratch, { mode: 0o700 })
+    if (git(worktree, ['check-ignore', '-q', '--', '.flow-scratch/issue.md']).code !== 0) throw new Error('issue.md would not be ignored')
+    writeFileSync(join(scratch, 'issue.md'), first.issue.body, { flag: 'wx', mode: 0o600 })
+  } catch (error) {
+    return standDown('refused', 'issue-snapshot', `cannot save the original issue: ${error.message}`, { added: true })
   }
 
   // ---- publish. A non-zero push is not proof nothing landed, so origin is asked before any undo.

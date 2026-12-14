@@ -77,6 +77,29 @@ export const RESULT_SCHEMA = {
   },
 }
 
+// A missing feature may have no changed line. Keep these obligations separate from findings
+// and path coverage, even when the same reviewer does both jobs.
+const verdict = { type: 'string', enum: ['met', 'partial', 'missing', 'violated', 'unverified', 'out-of-scope'] }
+const nonblank = { type: 'string', pattern: '\\S' }
+const rows = (fields) => {
+  const properties = { ...fields, verdict, evidence: nonblank }
+  return {
+    type: 'array',
+    items: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties },
+  }
+}
+
+export const CONFORMANCE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['base', 'head', 'acDigest', 'criteria', 'decisions'],
+  properties: {
+    base: nonblank, head: nonblank, acDigest: nonblank,
+    criteria: rows({ id: nonblank }),
+    decisions: rows({ source: nonblank, obligation: nonblank }),
+  },
+}
+
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
 function check(schema, value, at, errors) {
@@ -87,6 +110,7 @@ function check(schema, value, at, errors) {
     return
   }
   if (schema.enum && !schema.enum.includes(value)) errors.push(`${at}: not one of ${schema.enum.join(', ')}`)
+  if (schema.pattern && typeof value === 'string' && !new RegExp(schema.pattern).test(value)) errors.push(`${at}: must not be blank`)
   if (typeof value === 'number') {
     if (schema.minimum !== undefined && value < schema.minimum) errors.push(`${at}: below ${schema.minimum}`)
     if (schema.maximum !== undefined && value > schema.maximum) errors.push(`${at}: above ${schema.maximum}`)
@@ -99,6 +123,12 @@ function check(schema, value, at, errors) {
       else if (schema.additionalProperties === false) errors.push(`${at}.${key}: not allowed`)
     }
   }
+}
+
+export function validateConformance(value) {
+  const errors = []
+  check(CONFORMANCE_SCHEMA, value, '$', errors)
+  return errors
 }
 
 export function validateResult(value) {

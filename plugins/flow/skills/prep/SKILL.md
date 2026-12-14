@@ -62,7 +62,7 @@ Give the grill skill the repo's conventions from [the doc stack](../flow/SKILL.m
 
 ## 6. Acceptance criteria
 
-Write a `## Acceptance Criteria` section using that exact heading. The claim script matches it literally and refuses the claim with `no-acceptance-criteria` if the casing differs.
+Write `## Acceptance Criteria` exactly. Put one `- [ ]` per criterion at the left margin, indent its details and keep other prose under a separate heading. Claim and review number the items in order. A missing heading or ambiguous checklist stops the claim with `no-acceptance-criteria`.
 
 For behavior changes, name the user action, its lasting effect and the failure case most likely to give a false sense of success. Write each criterion as a `- [ ]` item with an `evidence:` sub-bullet. Name a check someone can repeat and the result a reviewer will be able to open in a browser.
 

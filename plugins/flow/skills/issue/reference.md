@@ -4,7 +4,7 @@
 
 Read `result` in the claim's JSON. For `claimed`, follow [issue §2](SKILL.md#2-claim). If the body changes during the run, flag the change and keep the original acceptance criteria.
 
-- `refused` leaves nothing behind. Read `reason`. Send `not-ready` through `prep`. Only the user clears a blocking label. For `live-run`, report the owner from `found`. Return `body-moved` and `missing-ancestor` to the chain coordinator for the user. Fix or report other causes.
+- `refused` leaves nothing behind. Read `reason`. Send `not-ready` or `no-acceptance-criteria` through `prep`. Only the user clears a blocking label. For `live-run`, report the owner from `found`. On `body-moved`, recheck the changed spec. In a chain, return `body-moved` and `missing-ancestor` to the coordinator for the user. Fix or report other causes.
 - `held` means another run holds the claim tag. Stop.
 - `unknown` means the outcome or cleanup is uncertain. Retry only with an empty `retained` list. Wait 5, 15 and 45 seconds before the three foreground retries. If anything remains or retries run out, stop and report `reason`, `retained` and `cleanup` verbatim. Leave other runs' tags alone. Report stale tags with branch and PR state.
 

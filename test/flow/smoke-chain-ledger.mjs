@@ -285,6 +285,7 @@ for (const [name, request, issues, reason, confirmedStates, unknownReason] of [
   ['a blocker beside the ready label', '#1', { 1: issue(1, { labels: [{ name: 'ready-for-agent' }, { name: 'needs-human' }] }) }, 'blocked', ['parked:needs-human:user']],
   ['a lower-case criteria heading', '#1', { 1: issue(1, { body: 'Why.\n\n## Acceptance criteria\n\n- [ ] lower case\n' }) }, 'no-acceptance-criteria', ['unknown:user'], 'no-acceptance-criteria'],
   ['an empty criteria section', '#1', { 1: issue(1, { body: 'Why.\n\n## Acceptance Criteria\n\n## Notes\n' }) }, 'no-acceptance-criteria', ['unknown:user'], 'no-acceptance-criteria'],
+  ['mixed checklist and plain bullets', '#1', { 1: issue(1, { body: AC + '- omitted' }) }, 'no-acceptance-criteria', ['unknown:user'], 'no-acceptance-criteria'],
   ['a parent closed with no merged pull request and no run', '#1 → #2', { 1: issue(1, { state: 'CLOSED' }), 2: issue(2) }, 'dead-parent', ['parked:closed:user', 'dead-parent:user']],
   ['a dead parent with an unmerged closed pull request', '#1 → #2', { 1: issue(1, { state: 'CLOSED', closedByPullRequestsReferences: [linkTo(11)] }), 2: issue(2) }, 'dead-parent', ['parked:closed:user', 'dead-parent:user']],
 ]) {
