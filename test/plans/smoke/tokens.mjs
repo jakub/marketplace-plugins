@@ -26,7 +26,7 @@ const KIT_READS = new Set([...Object.keys(CONTRACT).map((n) => `--plans-${n}`), 
 // Contrast floors, per scheme: [fallback, floor] pairs measured on the ground, and text also on
 // the panel. Marks are non-text (WCAG 1.4.11), text is WCAG 1.4.3 AA.
 const MARKS = ['accent', 'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-6']
-const TEXT = ['ink', 'ink-2', 'accent-text']
+const TEXT = ['ink', 'ink-2', 'accent-text', 'chart-1'] // The topic also uses chart-1 for text.
 
 const stripComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '')
 const decls = (css) => [...stripComments(css).matchAll(/(?:^|[\s;{])(--[\w-]+)\s*:\s*([^;}]*)/g)].map((m) => ({ name: m[1], value: m[2].trim() }))
@@ -141,6 +141,11 @@ function contrastFaults(css) {
     const ground = color('ground'), panel = color('panel')
     if (!ground || !panel) { out.push(`${scheme}: ground or panel fallback is not a hex color`); continue }
     const pairs = [...MARKS.map((k) => [k, ground, 'ground', 3]), ...TEXT.flatMap((k) => [[k, ground, 'ground', 4.5], [k, panel, 'panel', 4.5]])]
+    // Field guide puts bars on panel tracks and warning labels on a tinted ground.
+    for (const k of MARKS) pairs.push([k, panel, 'panel', 3])
+    const warning = color('accent-surface')
+    if (!warning) out.push(`${scheme}: accent-surface fallback is not a hex color`)
+    else for (const k of ['ink', 'accent-text']) pairs.push([k, warning, 'accent-surface', 4.5])
     for (const [key, bg, bgName, floor] of pairs) {
       const fg = color(key)
       if (!fg) { out.push(`${scheme}: --plans-${key} has no hex fallback`); continue }
@@ -188,9 +193,11 @@ export default async function ({ ROOT, check }) {
     ['a token reading the wrong T3 variable', contractFaults, mutate('var(--ring, var(--plans-fb-ink))', 'var(--accent, var(--plans-fb-ink))')],
     ['a token outside the contract', contractFaults, mutate('--plans-panel:', '--plans-bg: var(--background, var(--plans-fb-ground));\n  --plans-panel:')],
     ['an undeclared --plans-* read', undeclaredReads, mutate('var(--plans-fb-panel))', 'var(--plans-fb-sunk))')],
-    ['a non-fallback token switched in the dark block', darkFaults, mutate('--plans-fb-ground: #0f1113;', '--plans-fb-ground: #0f1113;\n    --plans-ink: #fff;')],
-    ['a light mark accent under 3:1', contrastFaults, mutate('--plans-fb-accent: #f25500;', '--plans-fb-accent: #ffb07a;')],
-    ['a dark text accent under 4.5:1', contrastFaults, mutate('--plans-fb-accent-text: #ff8a4c;', '--plans-fb-accent-text: #b83a00;')],
+    ['a non-fallback token switched in the dark block', darkFaults, mutate('--plans-fb-ground: #121c2a;', '--plans-fb-ground: #121c2a;\n    --plans-ink: #fff;')],
+    ['a light mark accent under 3:1', contrastFaults, mutate('--plans-fb-accent: #cf571a;', '--plans-fb-accent: #ffb07a;')],
+    ['a dark text accent under 4.5:1', contrastFaults, mutate('--plans-fb-accent-text: #ffae80;', '--plans-fb-accent-text: #b83a00;')],
+    ['a topic colour fit for marks but not text', contrastFaults, mutate('--plans-fb-chart-1: #2657c1;', '--plans-fb-chart-1: #797979;')],
+    ['a warning tint too close to ink', contrastFaults, mutate('--plans-fb-accent-surface: #fff0df;', '--plans-fb-accent-surface: #222;')],
     ['the equality header', headerLeftovers, `/* byte-identical to the runtime block */\n${text}`],
   ]
   for (const [what, fn, copy] of negatives) check(`negative: ${what} is caught`, fn(copy).length > 0)

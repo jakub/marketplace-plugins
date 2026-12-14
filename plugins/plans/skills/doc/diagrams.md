@@ -2,16 +2,16 @@
 
 Draw a figure when the reader would otherwise build a picture in their head from prose: a topology, a sequence across components, a structure before and after a change, or a size that matters. Don't draw a list. A figure of five boxes in a row that says nothing a five-item list wouldn't say costs the reader more than the list. Numbers go in a chart part, which places them from their values, so a bar can't drift from the number it stands for. `parts.md` has the bars and timeline parts.
 
-Every figure is inline SVG in the page, in the same technical-drawing look as the text. The recipes below are worked defaults, not a grammar. Use as many elements as the figure needs, and change a recipe when the content asks for it.
+For an explanation, give the object a recognizable silhouette and let the reader see what happens to it. For a topology, sequence or measurement, use the precise line drawings below. Use real screenshots for a real interface.
 
 ## Build every figure the same way
 
 - Write an inline `<svg viewBox="…">` at `width: 100%`, with `role="img"` and a `<title>` as its first child.
 - Prefix every id in a figure with the figure's own prefix, such as `f2-`, markers and the title included. Two figures on one page must never share an id.
-- Draw 1 px strokes that don't scale, in `currentColor` or a `--plans-*` token.
+- Use `currentColor` and `--plans-*` tokens. A heavier outline, a few bright fills and one expressive detail help the reader recognise a small object.
 - Set text at 11 CSS px or more as rendered at 390 px wide, and aim for 13 to 14 px.
-- Place every coordinate on an 8-unit grid. Route connectors orthogonally, and put labels outside shapes and beside lines, never across a stroke.
-- Use the accent only on the part that changed.
+- For technical drawings use a grid and route connectors orthogonally. Keep labels beside lines and clear of strokes.
+- Keep a changed edge distinct by shape or label as well as colour.
 - For narrow boxes, draw a tall variant or a simpler figure. Under the shell, a narrow box is not only a phone: a grid cell at 1100 px can be narrower than a phone column.
 
 Never use any of these, because the viewer or the build check rejects them:
@@ -22,7 +22,63 @@ Never use any of these, because the viewer or the build check rejects them:
 - web fonts. Use `--plans-sans` and `--plans-mono`.
 - filters, and the shadows and blurs made with them.
 
-## Set up the figure styles
+## Let the reader try a failure
+
+In this Document example, the reader can try to publish a page with a missing image. Keep the folder and tray still. The route ends where the HTML ends up. A first-time reader can follow the moving line. Someone skimming sees the same answer in the final frame.
+
+Put this switch below the masthead in `style.md`. The small sheet with the folded corner is the HTML. Both pictures show the whole outcome, so they also read in order without script.
+
+```html
+<div class="pb-lesson" data-base-switch>
+  <p data-base-key="files" role="group" aria-label="Local images">
+    <button type="button" value="ready" aria-pressed="true" disabled>Both present</button>
+    <button type="button" value="missing" disabled>One missing</button>
+  </p>
+  <div aria-live="polite">
+    <figure class="pb-scene" data-base-when="files=ready">
+      <svg viewBox="0 0 320 122" role="img">
+        <title>The HTML travels from the local folder into the Plans tray</title>
+        <g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.5">
+          <path class="pb-trace" pathLength="1" d="M58 58 Q147 -22 233 44" stroke="var(--plans-chart-1)"/>
+          <path d="M220 45L233 44L231 31" stroke="var(--plans-chart-1)"/>
+          <path d="M24 98V50H51L59 59H88V98Z" fill="var(--plans-accent-surface)"/>
+          <path d="M24 98L17 67H94L88 98Z" fill="color-mix(in srgb,var(--plans-accent) 45%,var(--plans-fb-ground))"/>
+          <g transform="translate(269 55) rotate(7)">
+            <path d="M-19 26V-26H6L19 -13V26Z" fill="var(--plans-fb-ground)"/>
+            <path d="M6 -26V-13H19M-10 -4H9M-10 4H2"/>
+          </g>
+          <path d="M229 98V69H251L256 77H276L281 69H303V98Z" fill="color-mix(in srgb,var(--plans-chart-1) 45%,var(--plans-fb-ground))"/>
+          <path d="M258 87H274M294 28L300 21M299 39L308 37" />
+        </g>
+      </svg>
+      <figcaption><b>The page goes last.</b> After both uploads succeed, the CLI puts their addresses in a copy of the HTML and sends it to Plans.</figcaption>
+    </figure>
+    <figure class="pb-scene" data-base-when="files=missing">
+      <svg viewBox="0 0 320 122" role="img">
+        <title>The HTML stays in the local folder and the Plans tray stays empty</title>
+        <g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2.5">
+          <path class="pb-trace" pathLength="1" d="M58 58 Q98 26 140 25" stroke="var(--plans-accent)"/>
+          <path d="M152 16L170 34M170 16L152 34" stroke="var(--plans-accent-text)" stroke-width="4"/>
+          <path d="M24 98V50H51L59 59H88V98Z" fill="var(--plans-accent-surface)"/>
+          <g transform="translate(56 48) rotate(-7)">
+            <path d="M-19 26V-26H6L19 -13V26Z" fill="var(--plans-fb-ground)"/>
+            <path d="M6 -26V-13H19M-10 -4H9M-10 4H2"/>
+          </g>
+          <path d="M24 98L17 67H94L88 98Z" fill="color-mix(in srgb,var(--plans-accent) 45%,var(--plans-fb-ground))"/>
+          <path d="M229 98V69H251L256 77H276L281 69H303V98Z" fill="color-mix(in srgb,var(--plans-chart-1) 45%,var(--plans-fb-ground))"/>
+          <path d="M258 87H274"/>
+        </g>
+      </svg>
+      <figcaption><b>Nothing uploads.</b> The CLI opens every local image before it sends the first one. Fix the missing path and try again.</figcaption>
+    </figure>
+  </div>
+</div>
+```
+
+Draw a fresh subject for each problem. Reuse the scene and switch. For motion beyond the built-in trace, write the final position into the SVG and animate from the old position under `prefers-reduced-motion: no-preference`. Keep the caption visible and specific. The user should never need a replay.
+
+
+## Set up technical drawings
 
 Put these rules once in the page's `<style>`, after the `<!-- plans:kit -->` line. Every recipe below uses them. Inside an SVG, a CSS `font-size` in px counts viewBox units, so the figure's scale decides what the reader sees.
 

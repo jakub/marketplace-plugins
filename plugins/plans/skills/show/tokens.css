@@ -2,39 +2,36 @@
    pastes it whole into its <style>, and the `plans:doc` builder, which inlines it ahead of the kit
    CSS in both modes. Style with the --plans-* names below and nothing else.
    Inside a T3 render each token reads the host's theme variable. A published Document never runs
-   under T3, so there every token reads its --plans-fb-* fallback: a technical drawing in cool
-   grays with one orange accent. Light and dark change only the fallbacks. Nothing here paints a
-   background: T3 output stays transparent, and only the Document frame paints --plans-fb-ground.
-   --plans-accent is for marks (rules, strike and underline lines, bars), at 3:1 or better on the
-   ground. Text that must be orange uses --plans-accent-text, whose fallbacks reach 4.5:1 or better.
-   Under T3 both read --warning, so accent text follows the host theme rather than the OS scheme:
-   a dark T3 theme under a light OS scheme never gets the light fallback on a dark ground. --plans-chart-*
-   is for multi-series data only. */
+   under T3, so there every token reads its --plans-fb-* fallback. Light and dark change only the fallbacks.
+   Only the Document frame paints --plans-fb-ground. Inline output stays transparent.
+   Use --plans-accent for marks (3:1), --plans-accent-text for text (4.5:1). Under T3 both
+   follow --warning, so the host theme wins over the OS scheme. Documents also use the series
+   palette for illustrations and callouts. */
 :root {
-  --plans-fb-ground: #fff;
-  --plans-fb-panel: #f3f4f6;
-  --plans-fb-ink: #111418;
-  --plans-fb-ink-2: #3f454c;
-  --plans-fb-rule: #9aa1a9;
-  --plans-fb-accent: #f25500;
-  --plans-fb-accent-text: #b83a00;
-  --plans-fb-accent-surface: #feeee6;
-  --plans-fb-radius: 0;
-  --plans-fb-sans: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", system-ui, sans-serif;
+  --plans-fb-ground: #fffefa;
+  --plans-fb-panel: #eef1f5;
+  --plans-fb-ink: #192c43;
+  --plans-fb-ink-2: #41536a;
+  --plans-fb-rule: #8b97a5;
+  --plans-fb-accent: #cf571a;
+  --plans-fb-accent-text: #9b3c0b;
+  --plans-fb-accent-surface: #fff0df;
+  --plans-fb-radius: .45rem;
+  --plans-fb-sans: system-ui, -apple-system, sans-serif;
   --plans-fb-mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
-  --plans-fb-chart-1: #111418;
-  --plans-fb-chart-2: #f25500;
-  --plans-fb-chart-3: #23787a;
-  --plans-fb-chart-4: #8a6a00;
-  --plans-fb-chart-5: #6b737c;
-  --plans-fb-chart-6: #a83c74;
+  --plans-fb-chart-1: #2657c1;
+  --plans-fb-chart-2: #ce5712;
+  --plans-fb-chart-3: #087568;
+  --plans-fb-chart-4: #946000;
+  --plans-fb-chart-5: #595988;
+  --plans-fb-chart-6: #aa3677;
 
   --plans-panel: var(--card, var(--plans-fb-panel));
   --plans-code: var(--code-background, var(--plans-fb-panel));
   --plans-ink: var(--foreground, var(--plans-fb-ink));
   --plans-ink-2: var(--muted-foreground, var(--plans-fb-ink-2));
   --plans-rule: var(--border, var(--plans-fb-rule));
-  /* The rule color at 40% over transparent: on the fallback grounds, about #d6d9dc and #2d3136. */
+  /* Keep hairlines translucent so they also work on tinted surfaces. */
   --plans-hair: color-mix(in srgb, var(--border, var(--plans-fb-rule)) 40%, transparent);
   --plans-accent: var(--warning, var(--plans-fb-accent));
   --plans-accent-text: var(--warning, var(--plans-fb-accent-text));
@@ -52,19 +49,19 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --plans-fb-ground: #0f1113;
-    --plans-fb-panel: #181b1f;
-    --plans-fb-ink: #e8eaed;
-    --plans-fb-ink-2: #c0c6cc;
-    --plans-fb-rule: #5a616a;
-    --plans-fb-accent: #ff7a1f;
-    --plans-fb-accent-text: #ff8a4c;
-    --plans-fb-accent-surface: #2c1e14;
-    --plans-fb-chart-1: #e8eaed;
-    --plans-fb-chart-2: #ff7a1f;
-    --plans-fb-chart-3: #4fb8b3;
-    --plans-fb-chart-4: #d9b443;
-    --plans-fb-chart-5: #9aa2ab;
-    --plans-fb-chart-6: #e586b8;
+    --plans-fb-ground: #121c2a;
+    --plans-fb-panel: #202d3d;
+    --plans-fb-ink: #f1f5f9;
+    --plans-fb-ink-2: #bdcbda;
+    --plans-fb-rule: #5e728b;
+    --plans-fb-accent: #ff9061;
+    --plans-fb-accent-text: #ffae80;
+    --plans-fb-accent-surface: #41291f;
+    --plans-fb-chart-1: #93baff;
+    --plans-fb-chart-2: #ff9a68;
+    --plans-fb-chart-3: #67dac6;
+    --plans-fb-chart-4: #f7d578;
+    --plans-fb-chart-5: #bbb0ff;
+    --plans-fb-chart-6: #fb9bcd;
   }
 }

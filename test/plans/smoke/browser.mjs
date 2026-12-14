@@ -1812,6 +1812,26 @@ ${sections.map(([id, title]) => `${above[id] ? `<p id="${above[id]}">Just above 
     ['browser: a shell page gets one chrome cell per Document view', undefined, shellPage,
       (out) => runMod.DOC_VIEWS.every((v) => cellsOf(out, v.name, runMod.CHROME) === 1 && cellsOf(out, v.name, runMod.PANES) === 0)
         && out.matrix.every((c) => c.ms !== null) && out.undriven.length === 0],
+    // At 150% text the topic used to run under the button without overflowing the page.
+    ['browser: the theme button leaves the topic readable at large text sizes', undefined,
+      basePage(' data-base-shell', `<header class="pb-mast">
+  <p class="pb-topic">Plans <span>Publishing</span></p>
+  <h1>Why the page goes <em>last</em></h1>
+</header>
+<main><p>Upload the images first.</p></main>
+<script>
+document.documentElement.style.fontSize = '24px'
+document.addEventListener('DOMContentLoaded', () => {
+  const theme = document.querySelector('.plans-theme').getBoundingClientRect()
+  const topic = document.querySelector('.pb-topic span')
+  for (const r of topic.getClientRects()) {
+    if (r.left < theme.right && r.right > theme.left && r.top < theme.bottom && r.bottom > theme.top) {
+      throw new Error('theme button covers the topic')
+    }
+  }
+})
+</script>`),
+      (out) => out.result === 'pass' && out.matrix.every((c) => c.ms !== null)],
     ['browser: a page with neither a switch nor a shell gets no panes or chrome cell', undefined, page('<p>A quiet page.</p>'),
       (out) => out.result === 'pass' && out.matrix.length === 2 * views && out.matrix.every((c) => runMod.STATES.includes(c.state))],
     // A control is a base control only by the base's exact names, on a page whose bytes require the

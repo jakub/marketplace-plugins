@@ -1,33 +1,54 @@
-# The default look
+# Field guide
 
-A Document looks like a technical drawing or a revised standards page: a white ground, black ink, cool grays, a visible grid, hairline rules, and one orange accent for what changed. `look.css` sets most of it, so a page of plain semantic HTML already has the look. This guide says what the look is for, what to add on top, and what never to add. The look is a default, not a template. Change it when the content needs something else, and keep the principles.
+A reader skimming the headings should be able to tell you what changed. A reader stopping at a picture should be able to predict what happens next. Keep the page quiet enough to do both. Give the illustration some personality.
 
-## Follow the principles
+## Start with the answer
 
-- **Build hierarchy from weight, size and rules, never from color.** `look.css` puts a 2 px rule over each `h2` and a 1 px rule over each `h3`. A heading in accent color says "changed" when nothing did.
-- **Use one accent, only for what changed or what needs the reader.** `--plans-accent` is for marks: bars, rules, strike lines and underlines. `--plans-accent-text` is for the rare text that must carry the accent. `--plans-chart-1` to `--plans-chart-6` are for multi-series data only, never for a change.
-- **Show the grid, and prefer hairlines to boxes.** Put a `--plans-hair` or `--plans-rule` line between things instead of a box around them.
-- **Set numbers in tabular figures.** Put `.num` on any number that lines up in a column or changes between revisions, so the digits stay in place.
-- **Keep labels readable.** A label is sentence case, at body size or one step smaller, in `--plans-ink-2`. Tiny tracked capitals are not the default.
-- **Design both color schemes.** The tokens switch with `prefers-color-scheme`, and under the shell the theme switch can override it. Take every color from a `--plans-*` token, never from a hex value, and look at the dark screenshots as closely as the light ones.
+Put the finding or recommendation in the title and its consequence in a sentence or two. In a long review, follow with a short contents list. In a walkthrough, go straight to the hard step. The shell in `parts.md` supplies the theme control, navigation and wide rows.
 
-❌ `h2 { color: var(--plans-accent-text); }` on every section heading.
-✅ Leave the heading in ink, and put the accent on the one changed row below it.
+```html
+<header class="pb-mast">
+  <p class="pb-topic">Plans <span>Publishing</span></p>
+  <h1>Why the page goes <em>last</em></h1>
+  <p class="pb-lede">Plans needs an address for each image before it can publish the HTML.
+    Try a page with two screenshots.</p>
+</header>
+```
 
-## Use the technical-drawing parts
+Leave out the topic when the title gives enough context. Use the underline for one short word if it helps the reader hear the point. Keep a revision block only when the facts matter to the review.
 
-- a section-number column beside the headings
-- a title block that holds real revision facts and nothing invented
-- margin callouts, each joined to its text by a hairline leader
-- dimension lines, only for real quantities (`diagrams.md` shows how to draw them)
-- square corners everywhere
-- a gray panel only behind code
+## Pick the picture by the question
 
-`look.css` sets body text at 16 to 17 px, a measure of about 66 characters, and headings no larger than 2 times the body. Keep page styles inside those limits.
+| What the reader asks | What to put beside the answer |
+| --- | --- |
+| Where did my file go? | Draw the folder, the file and the destination. Let the reader interrupt the upload and see what stays local. |
+| How does this break? | Show the caller, the condition and the visible result. Let the reader flip between the failing case and the fix. |
+| What changed on screen? | Compare real captures of the same view and caption the changed control. |
+| Is this faster? | Use a chart part with the same scale across runs. State the unit, sample and what you measured. |
+| Which option do I pick? | Show the trade-off, recommend one, and put the question beside it. A sentence may be enough. |
 
-The base adds parts of its own: status chips, callouts, tiles, framed figures, compares, switches, tables, notes, steps, code excerpts and charts, plus the phone-first shell. `parts.md` has them. Use a part before you style your own version of it.
+Draw the object the reader cares about. A tilted sheet of paper and a bright tray make an upload easy to follow. In a dependency graph, clean lines and precise labels do more work. See `diagrams.md` for both recipes. Adapt the style when the subject warrants it.
 
-Put page styles in a `<style>` element after the `<!-- plans:kit -->` line, so they build on the kit. Read only `--plans-*` tokens in them.
+## Help someone scanning a long review
+
+- Write headings as findings. Keep the trigger, impact and recommendation visible. Put a long log, reproduction or secondary case in a `details` with a specific `summary`.
+- Use a callout for a consequence worth stopping at. Choose `note` for context, `decided` for a settled choice or `warning` for an actionable risk. Keep the words meaningful without the symbol or colour.
+- Let ordinary paragraphs, lists, code and tables share the page. Use space between sections and fine rules inside data. Reserve filled surfaces for content with a distinct job.
+- Use `.num` for aligned figures. Keep labels in sentence case and large enough to read on a phone. Put questions outside any pane that can disappear.
+
+❌ **Important!** Please review the following failure scenario.
+
+✅ **The page stays local.** If the second upload fails, the CLI tries to remove the first image. Check the error for a leftover key.
+
+## Build on the kit
+
+`look.css` sets a warm ground, dark ink, 17 px body type at default zoom and a reading column of about 66 characters. Use the parts in `parts.md` first. Put any page styles after the `<!-- plans:kit -->` line.
+
+- Use `--plans-ink` and `--plans-ink-2` for type. Blue (`--plans-chart-1`) guides the eye to the subject. Orange marks a change or warning. Use `--plans-accent` for a stroke and `--plans-accent-text` for text.
+- Take every colour from a `--plans-*` token. Mix a series colour with the ground for an illustration fill. Keep recognisable shapes, labels and a final still in both themes. Check the phone and the narrowest wide-screen cell.
+- Show movement once, only on the object or route that explains the change. Put custom motion inside `@media (prefers-reduced-motion: no-preference)`. Readers who skip it get the full answer.
+
+## Reference details
 
 ### A title block
 
@@ -40,18 +61,6 @@ Put page styles in a `<style>` element after the `<!-- plans:kit -->` line, so t
   <div><dt>Base</dt><dd><code>d7d17d2</code></dd></div>
   <div><dt>Files changed</dt><dd class="num">14</dd></div>
 </dl>
-```
-
-### Section numbers
-
-Hang each `h2` number in a column of its own, so the heading text lines up with the body.
-
-```html
-<style>
-  h2 { display: grid; grid-template-columns: 3ch 1fr; column-gap: .5rem; }
-  h2 .num { color: var(--plans-ink-2); font-weight: 400; }
-</style>
-<h2><span class="num">2</span> What changes</h2>
 ```
 
 ### A margin callout
@@ -96,11 +105,9 @@ Mark the one row that changed with an accent bar, and leave every other row in i
 
 ## Never use these
 
-- blueprint blue, paper or cream grounds, textures, gradients, shadows, and rounded cards
-- purple and pastel SaaS accents
-- stamps, tape, and crop or registration marks, beyond one small touch on a page
-- fake drawing numbers, sheet numbers or revision letters that mean nothing
-- serif body text and billboard type
+- a loop, a timed reveal of essential information or an animation the reader must catch
+- a grid of decorative cards or a row of icons that repeats the headings
+- invented revision facts, fake stamps or display type that pushes the answer off the first screen
 - web fonts. `--plans-sans` and `--plans-mono` already name the system stacks.
 - a CSS `url()` that points at a file. The viewer blocks the request, and the build check fails it.
 - a sticky sidebar or a sticky top bar. Under the shell the right edge holds content, and the dock carries the navigation at every width.

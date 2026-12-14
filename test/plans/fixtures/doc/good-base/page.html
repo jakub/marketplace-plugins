@@ -22,7 +22,8 @@
 </head>
 <body data-base-shell>
 <header class="pb-mast">
-  <h1>Plan pages on a phone</h1>
+  <p class="pb-topic">Plans <span>Layout</span></p>
+  <h1>Plan pages on a <em>phone</em></h1>
   <p class="pb-lede">Plan pages move to one column on a phone and a 12-column grid on a wide screen.</p>
   <dl class="title-block">
     <div><dt>Kind</dt><dd>Plan</dd></div>
@@ -59,7 +60,7 @@
 <section id="phone" data-base-status="partial">
   <h2>The phone today</h2>
   <p>On a phone the same page is 6,163 px tall, and nothing on it says where you are.</p>
-  <div data-base-switch>
+  <div class="pb-lesson" data-base-switch>
     <p data-base-key="scheme"><span>Scheme</span>
       <button type="button" value="light" aria-pressed="true" disabled>Light</button>
       <button type="button" value="dark" disabled>Dark</button>
@@ -98,16 +99,17 @@
       <label><input type="radio" name="layout" value="column"> One column at every width
         <span data-then>Then the right two thirds stay empty.</span></label>
     </fieldset>
-    <figure class="pb-span-7 pb-figure" data-base-frame="browser">
-      <span class="pb-address">plans.example.test/prune</span>
+    <figure class="pb-span-7 pb-scene">
       <svg class="sketch" viewBox="0 0 360 200" role="img" aria-label="A row: text on the left five columns, a figure on the right seven">
         <rect class="soft" x="8" y="8" width="344" height="24"/>
         <rect class="ln" x="8" y="48" width="132" height="12"/><rect class="ln" x="8" y="68" width="120" height="12"/><rect class="ln" x="8" y="88" width="128" height="12"/>
         <rect class="chg" x="156" y="48" width="196" height="136"/>
         <text x="164" y="72">figure, 7 of 12</text>
         <text x="8" y="128">text, 5 of 12</text>
+        <path class="pb-trace" pathLength="1" d="M80 144Q112 172 190 153L178 148M190 153L182 164"
+              fill="none" stroke="var(--plans-chart-1)" stroke-width="3"/>
       </svg>
-      <figcaption>A row at 1440 px: the claim, then its evidence.</figcaption>
+      <figcaption><b>Read across the row.</b> At 1440 px the evidence sits beside the claim.</figcaption>
     </figure>
   </div>
   <aside class="pb-callout" data-base-kind="decided"><b>Decided.</b> No sticky sidebar. The dock at the bottom carries the sections.</aside>

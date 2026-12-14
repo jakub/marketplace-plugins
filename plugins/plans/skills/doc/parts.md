@@ -2,7 +2,7 @@
 
 Read this when a page needs a part: a status chip, headline numbers, a framed screenshot, a before-and-after pair, a chart, or a page that has to work on a phone and a wide screen at once. The base gives you parts to build with, so you stop inventing them. It never gives you a page. You still decide what the page says and in what order.
 
-`build.mjs` always inlines the base. The parts work on any page, in a Document and in an Inline render. The shell works only in a Document, under `<body data-base-shell>`. A page with no base markup renders as it did before the base existed.
+`build.mjs` always inlines the base. The parts work in Documents and Inline renders. The Field guide styles for topics, illustrated switches and scenes live in the Document frame. The shell works only in a Document, under `<body data-base-shell>`.
 
 Every part shows its content before script runs. Script adds controls, tracks and counts on top of markup that already reads correctly, so a reader whose script fails still gets the whole page.
 
@@ -49,10 +49,12 @@ Script adds nothing. The chip shows its glyph and label from CSS alone.
 ### Callout
 
 ```html
-<aside class="pb-callout" data-base-kind="decided"><b>Decided.</b> The queue owns retries.</aside>
+<aside class="pb-callout" data-base-kind="decided">
+  <b>The queue owns retries</b> A worker can take the next job while this one waits.
+</aside>
 ```
 
-`data-base-kind` is `note`, `warning` or `decided`. Start the text with a bold label, so the kind reads without the styling. Script adds nothing.
+`data-base-kind` is `note`, `warning` or `decided`. Start with a bold label that states the consequence. A Document adds a symbol and tint for each kind. Inline keeps a left rule. Script adds nothing.
 
 ### Tiles
 
@@ -139,6 +141,12 @@ A box of panes that the reader picks between with one or two groups of buttons.
 
 The check visits every combination of each switch's keys, at most 16 per switch and 64 per page. Over either limit is the fault `base-state-budget`.
 
+### Illustrated switch (Document)
+
+Add `.pb-lesson` to the switch. Make each key a direct child and give the group a name. In each pane put a `figure.pb-scene` with an inline SVG and a `figcaption`. Start the caption with a short `<b>` that says where the object ended up. Keep the viewBox and endpoints fixed between panes. The buttons, keyboard controls and script-free fallback are the switch above.
+
+A single `.pb-scene` works on its own too. For a path that shows direction, add `class="pb-trace" pathLength="1"` to an unfilled solid SVG path. The kit draws it once when the figure appears, unless the reader prefers reduced motion. The worked example in `diagrams.md` uses both.
+
 ### Table
 
 ```html
@@ -219,7 +227,7 @@ The table or list stays the readable text, and the drawn track is `aria-hidden`.
 - A stacked chart draws each row as one bar of segments, end to end from 0 with no gap, and prints the row's values under its label.
 - The scale runs from the smaller of 0 and the lowest value to the larger of 0 and the highest value. A stacked chart scales to its largest row sum. An all-zero chart uses 0 to 1.
 - `data-base-min` and `data-base-max` on the table set the bounds, each a decimal in the value form. A bound that leaves out a value, or a row sum in a stacked chart, is a `part-error`. So is a stacked chart with a `data-base-min` other than 0.
-- One value column draws in ink, and a row with `data-base-status="changed"` takes the accent. Two to six columns draw in `--plans-chart-1` to `--plans-chart-6`, and the `thead` cells are the legend, each with a colour swatch. There, a changed row keeps its series colours, and only its label takes the accent ◆.
+- One value column draws in `--plans-chart-1` in a Document and in ink in an Inline render. A row with `data-base-status="changed"` takes the accent. Two to six columns draw in `--plans-chart-1` to `--plans-chart-6`, and the `thead` cells are the legend, each with a colour swatch. There, a changed row keeps its series colours, and only its label takes the accent ◆.
 
 **Shared scales.** Charts in one `[data-base-switch]` box that have the same `data-base-unit` and the same layout, stacked or side by side, share one scale across the panes, so a bar keeps its length when the reader switches panes. A chart with no unit, or a different unit, keeps its own scale. In a share group, every chart that states `data-base-min` or `data-base-max` states the same value as the others that state it, or it is a `part-error`. Charts that state no bound take the group's.
 
@@ -254,7 +262,8 @@ The shell is a phone-first frame for a Document. Under `<body data-base-shell>`,
 ```html
 <body data-base-shell>
   <header class="pb-mast">
-    <h1>Retries move into the queue</h1>
+    <p class="pb-topic">Worker <span>Delivery</span></p>
+    <h1>Retries move into the <em>queue</em></h1>
     <p class="pb-lede">The queue retries a failed send after the worker frees its slot.</p>
     <dl class="title-block"><div><dt>Files changed</dt><dd class="num">3</dd></div></dl>
   </header>
@@ -271,7 +280,9 @@ The shell is a phone-first frame for a Document. Under `<body data-base-shell>`,
 </body>
 ```
 
-Keep the masthead and the brief short. On a phone, the first screen should hold the lede, the tiles and the whole section list.
+The topic is optional. When present, it shares a row with the theme switch. Keep it short and use a `span` for the narrower subject. A short `em` in the title gets a hand-drawn underline.
+
+Keep the answer and the start of the evidence on the first phone screen. Use the brief for navigation on long reviews. Skip it when a figure or a short answer would help more.
 
 ### Contents
 

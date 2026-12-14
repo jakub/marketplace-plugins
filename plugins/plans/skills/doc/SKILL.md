@@ -1,11 +1,13 @@
 ---
 name: doc
-description: Write a long HTML Document that explains one thing to a reader, such as a plan, a review, a walkthrough or a report, in a technical-drawing look with inline SVG figures and optional native-input questions that return one markdown response, then build and browser-check it for plans:publish. Use when plans:show routes a visual to a Document, or when the user asks for an HTML plan, review, walkthrough, report or explainer page.
+description: Write a long HTML Document that explains one thing to a reader, such as a plan, a review, a walkthrough or a report, in the Field guide style with illustrated explanations and optional native-input questions that return one markdown response, then build and browser-check it for plans:publish. Use when plans:show routes a visual to a Document, or when the user asks for an HTML plan, review, walkthrough, report or explainer page.
 ---
 
 # doc: write a Document
 
-A Document is one HTML page that explains something to a reader who needs more than a chat reply can hold, or who isn't in this thread at all. You write it as ordinary semantic HTML, and you decide its structure. There's no template and no fixed set of sections. `build.mjs` inlines a small kit into the page: the default look, the change marks for prose diffs, the base's parts and page shell and, when the page asks the reader something, a question loop that gives the reader one markdown response to paste back to you. The base gives you parts to build with, such as status chips, framed screenshots and charts. It never decides what the page says.
+A Document gives a reader enough room to follow a plan, check a review or learn how something works. Write one page of semantic HTML. There's no template and no fixed set of sections. You draw the figures. The builder adds the reading layout, controls, prose change marks and optional questions.
+
+**Field guide is the default.** Put the answer on the first phone screen. Give each section a heading that says what happens. Find the step a reader would have to picture and illustrate it beside the claim. For a sequence, let them try the normal path and a failure. Move just what changes, once, then leave the result and a short caption in view. A small answer can stand on its own.
 
 `plans:show` decides whether a visual is a Document. Publication, retention, and where a URL may go follow the `Delivery policy` section of `plans:publish`. Read that section there. This skill does not repeat it.
 
@@ -21,8 +23,8 @@ If `${CLAUDE_SKILL_DIR}` arrives unexpanded, as it does on Codex, resolve `build
 
 Four guides sit beside this file. Read each one when the page needs it:
 
-- `style.md`: the principles, the default technical-drawing look, the ban list, and snippets that use the kit's classes and `--plans-*` tokens.
-- `diagrams.md`: inline SVG figures in that look, with worked recipes.
+- Read `style.md` for the Field guide layout, callouts and palette before drafting a Document.
+- Read `diagrams.md` for the interactive illustration recipe and for precise technical drawings.
 - `parts.md`: the base's parts and the phone-first shell, with the chart contracts. Read it before you write the first `pb-` class or `data-base-*` attribute.
 - `kit.md`: the markup contract for questions, notes and the response. Read it before you write the first `data-ask`.
 
@@ -39,6 +41,7 @@ Four guides sit beside this file. Read each one when the page needs it:
    - `panes` is the page after the check has visited every switch combination and both sides of every compare. It shows every switch on its last combination and a narrow compare on its `after` side, and the probes ran on every step. Look at it for a pane or a chart that reads badly once revealed.
    - `chrome` is a shell page after the check has driven the theme switch, every zoom, the dock and the sections sheet. The switch ends on dark, so this shot shows the page in forced dark at every view, the light views included, from the top of the page with every dialog closed. Look at it for page colours that ignore the switch.
    - `interaction` is the page after the check has answered and restored every question.
+   - For an animated figure, also try the switch yourself. Check the final still in both outcomes, with reduced motion and with script off. A screenshot can catch the middle of an animation.
    - A page taller than 16,384 device px, which is 8,192 CSS px at 390 wide, comes as tiles: the first keeps the plain name, and the rest are `.2.png`, `.3.png` and so on, top to bottom. Look at every tile. `result.json` lists each one with its `y` and `height`.
 8. Publish the built file, `<stem>.built.html`, never the source.
 
@@ -76,7 +79,7 @@ These are the parts a useful explainer is made of. Use the ones the content need
 - a title block of real revision facts: the branch, the commit, the date, the issue
 - before and after prose, as a diff placeholder
 - an excerpt of code, a log or a config, with its source caption
-- a figure: topology, sequence, a structure before and after, or a size
+- a labelled illustration of the hard step, a topology, a before and after or a dimension
 - a table of affected files, options or measurements, with numbers in tabular figures
 - a chart of numbers the reader compares, drawn from the values: a bars chart, or a timeline for dates
 - screenshots in a browser or phone frame, or a before and after pair of one view, each with the viewport and the revision in its caption

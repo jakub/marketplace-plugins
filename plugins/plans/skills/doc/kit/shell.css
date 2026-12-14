@@ -6,13 +6,18 @@ body[data-base-shell] {
   padding: 1rem 1rem 6rem;
   &::after { content: none; }
 
-  /* The theme switch ends the title block's row. */
-  .pb-mast { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; align-items: center; margin: 0 0 1.25rem; }
+  /* Share the topic row when present, otherwise the facts row. */
+  .pb-mast { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; align-items: center; margin: 0 0 1.45rem; }
   .pb-mast > * { grid-column: 1 / -1; }
-  .pb-mast > h1 { margin: 0 0 .6rem; font-size: 1.625rem; }
   .pb-mast > .title-block { grid-column: 1; margin: 0; }
   .pb-mast > .plans-theme { grid-column: 2; }
-  .pb-lede { font-size: 1.0625rem; line-height: 1.5; }
+  .pb-mast:has(> .pb-topic) {
+    display: flex; flex-wrap: wrap;
+    > * { flex-basis: 100%; min-width: 0; }
+    > .pb-topic { order: -2; flex: auto; margin: 0; padding-block: .4rem; }
+    > .plans-theme { order: -1; flex: none; }
+    > h1 { margin-top: 1.35rem; }
+  }
   .pb-brief { margin: 0 0 1.5rem; }
 
   :is(.plans-theme, .plans-dock-sections, .plans-sheet-close, .plans-zoom-size, .plans-zoom-close) {
@@ -21,7 +26,7 @@ body[data-base-shell] {
     background: var(--plans-fb-ground); color: var(--plans-ink);
     font: 600 .875rem/1.2 var(--plans-sans); white-space: nowrap; cursor: pointer;
   }
-  .plans-theme { border-color: var(--plans-rule); }
+  :is(.plans-theme, .plans-dock-sections) { border-color: var(--plans-hair); border-radius: 2rem; background: var(--plans-panel); }
 
   .plans-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--plans-ink); }
   .plans-rows > li { margin: 0; border-bottom: 1px solid var(--plans-hair); }
@@ -92,7 +97,6 @@ body[data-base-shell] {
   }
   @media (min-width: 600px) {
     padding: 2rem 1.5rem 6rem;
-    .pb-mast > h1 { font-size: 2rem; }
     .plans-dock:not([hidden]) { padding-inline: 1.5rem; }
   }
   /* look.css's outer column for notes doesn't exist here. */
@@ -105,9 +109,7 @@ body[data-base-shell] {
   @media (min-width: 1100px) {
     max-width: 86rem;
     padding: 2.5rem 2.5rem 6.5rem;
-    .pb-mast > h1 { font-size: 2.25rem; }
     .pb-mast > .title-block { grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
-    .pb-lede { max-width: 60ch; font-size: 1.25rem; }
     .pb-brief { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); column-gap: 2.5rem; align-items: start; }
     .pb-brief > :only-child { grid-column: 1 / -1; }
     main > section > :not(h2, .pb-row), main > :not(section, .pb-row) { max-width: 66ch; }
@@ -115,8 +117,6 @@ body[data-base-shell] {
 
     .pb-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 2.5rem; align-items: start; margin: 0 0 1.25rem; }
     .pb-row > * { grid-column: span 12; min-width: 0; margin-top: 0; }
-    /* A cell draws its rule mid-gap, so equal spans hold equal content. A question keeps its padding and bar. */
-    .pb-row > * + :not(fieldset) { margin-left: -1.25rem; padding-left: calc(1.25rem - 1px); border-left: 1px solid var(--plans-hair); }
     .pb-span-1{grid-column:span 1}.pb-span-2{grid-column:span 2}.pb-span-3{grid-column:span 3}.pb-span-4{grid-column:span 4}
     .pb-span-5{grid-column:span 5}.pb-span-6{grid-column:span 6}.pb-span-7{grid-column:span 7}.pb-span-8{grid-column:span 8}
     .pb-span-9{grid-column:span 9}.pb-span-10{grid-column:span 10}.pb-span-11{grid-column:span 11}.pb-span-12{grid-column:span 12}
