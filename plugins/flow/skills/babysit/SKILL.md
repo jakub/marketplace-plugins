@@ -49,14 +49,23 @@ Open each reply with the charter's attribution note. Resolve only fixed or rejec
 
 ## Rounds
 
-**One budget across the PR.** Allow at most **three fix batches** across early checkpoint review, `issue` and `babysit`, at every risk tier. A batch covers the accepted findings from one gather, however many commits it takes. Fixes prompted by subsequent review or CI start a new batch. Before the first edit in a batch, record its number and starting head on the linked flow issue, or on the PR if there's no flow issue. Resume an interrupted batch against that record. Recover that count before editing. If three batches have started, go to **Stop** before starting another. A handoff, rebase or risk change never resets it. Reading, probing, replying and rejecting cost no batch.
+**One budget across the PR.** Count fix batches across early checkpoint review, `issue` and `babysit` at every risk tier. A batch covers the accepted findings from one gather, however many commits it takes. Fixes prompted by subsequent review or CI start a new batch. Reading, probing, replying and rejecting cost no batch.
+
+Before the first edit in a batch, record its number and starting head on the linked Flow issue, or on the PR if there's no Flow issue. Recover the count and any premise review there on resume. Finish an interrupted batch under its original number. A handoff, rebase, risk change or revised plan never resets the count.
 
 **Gather before each batch.** Combine local review results with the PR's current head, base, full check rollup, comments, reviews and unresolved threads. Include older open threads. Read through pagination. If feedback is incomplete, retry the read or stop and report the gap. If there's no PR yet, use the pinned local range. Recheck for new feedback after a wait and before you spend another batch.
 
 - **In T3 Code**, use `pull_request_read` with `sections: ["summary", "checks", "conversation"]`. Use `ci_logs` and `ci_rerun` for CI.
 - **Outside T3 Code**, gather through `gh`. You can answer threads. If review is required, stop before rebasing, fixing or pushing and tell the user to run in T3.
 
-**Decide.** Group reports by cause. Reopen a decision only when the evidence changes. If successive patches expose variants, check the assumption they share. For an old test that times out, follow the [shared CI rerun rule](../land/reference.md#retry-a-timing-failure).
+**Decide.** Group reports by cause. Reopen a decision only when the evidence changes. As soon as a second distinct failure exposes the same assumption, name the rule both cases break and check the other paths that rely on it before patching. For an old test that times out, follow the [shared CI rerun rule](../land/reference.md#retry-a-timing-failure).
+
+**Review the premise before batches 4, 7, 10 and so on.** After every three batches, finish the usual review. If another fix is needed, get a fresh independent reader from a different family than the writer to [challenge the approach](reference.md#premise-review) before editing. Otherwise move on. This consultation earns no clean pass and replaces no required review.
+
+Compare the reader's case with the evidence and any previous plan. In the same journal or PR, record the batch number just reviewed, head, promised outcome, why defects remain and how you'll close the gap. Include a check that could disprove the plan and what counts as done. Reuse that decision on resume only while its evidence still holds.
+
+- Continue for up to three more batches within existing authority if you can explain why the plan should work. You can consolidate independent fixes, replace a flawed approach in scope or correct a misleading fixture and reassess the findings.
+- [Suspend](../issue/reference.md#suspending-a-run) if the same underlying problem survived the previous premise review's plan, you can't explain how to finish, or triage requires the user. Show the trigger, consequence and evidence. Ask for the decision that changes the plan. Keep scope, trust and protected-topic decisions with the user throughout.
 
 **Fix.** If the base moved, rebase first and reconsider which findings still hold. Fix accepted defects together in atomic commits. Run the checks in `issue` invariant 3. A conflict resolution or external commit always needs review.
 
@@ -66,8 +75,6 @@ Open each reply with the charter's attribution note. Resolve only fixed or rejec
 - For a Flow issue, run [spec conformance](../delegate/conformance.md) alongside the first full review. Recheck affected promises when the head changes. Gather both reports before spending a fix batch. Conformance never adds a clean pass.
 
 Add other reviewers only for independent questions. Leave settled choices alone without material new evidence.
-
-**Stop.** Review the last allowed batch. If a real defect remains after three, report the trigger, consequence, evidence and decision needed. [Suspend](../issue/reference.md#suspending-a-run) before another edit. Once required coverage is complete and every remaining suggestion has been rejected with evidence, move on.
 
 **Publish and recheck.** Push the reviewed changes once (use `--force-with-lease` after rebasing). Cite the pushed SHA when answering threads. Gather again on the synced head before calling the PR clean. A reply alone doesn't trigger a fresh review.
 

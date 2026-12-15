@@ -13,6 +13,19 @@
 - **Expanding scope.** A remedy that changes the approved responsibility, the supported behavior or the trust posture goes to the user before anyone writes it, even for a real finding. A guardrail that takes on more shell semantics is one; extracting a helper isn't.
 - **Attribution note.** Every comment or reply on the PR opens with the charter's attribution note using the public name of the model that wrote it (as the harness reports it) and the user's GitHub login (`gh api user --jq .login`). If the harness names no model, name the harness. Never guess. Keep the attribution inside the callout and the reply outside it, with no signature or second attribution. Check the whole reply, quotes included, for secrets and private details before posting.
 
+## Premise review
+
+Use a fresh read-only reader through `delegate`. Give them the original requirement, recorded decisions, pinned source, findings across batches, attempted fixes and test evidence. Withhold your proposed next fix so they can form their own view. Ask for a short design judgment without a path inventory or conformance report.
+
+> What must the caller be able to rely on? Compare the failures and any regressions the fixes introduced. Which are independent defects, which share a cause, and which expose a missing decision or ask for a new guarantee?
+>
+> Make the strongest case against continuing this approach. Check it against the source. What other cases follow from the guarantee? Does the fixture reproduce the conditions that matter? Recommend the simplest way to finish, what to stop doing and what evidence would change your mind.
+
+Suppose a grant audit keeps passing despite unexpected access. Earlier fixes covered different connection sources and the running service. Now a package upgrade changes the active policy between audit and enrollment.
+
+- ❌ Ask for one more batch to repeat the audit after upgrades.
+- ✅ Trace what enrollment relies on at the first write. Check which events can invalidate the observation, including a restore during the audit. Rehearse both a clean enrollment and a policy change with the project's actual allow-list rules and synthetic accounts. If the spec leaves it open whether approval also promises a successful login, ask the user to settle that boundary before fixing.
+
 ## Reply and resolve outside T3 Code
 
 Write the reply to a file so quoted comments stay out of the shell. `gh pr comment` posts at the top level. To answer an inline thread, use `pullRequestReviewThreadId` for the reply. Confirm the reply posted before resolving with `threadId`. Check `thread.isResolved` afterward.

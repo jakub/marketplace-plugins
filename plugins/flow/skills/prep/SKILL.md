@@ -50,6 +50,8 @@ If the approach is clear, verify the premises and move on. When two approaches h
 
 Check every design-critical premise against pinned source or a read-only command. Record the revision, input and result. If you need code to find out, agree on a first checkpoint, a pass condition and what to do if it fails. Block prep if that result would choose the design and the user hasn't agreed what happens next.
 
+When someone acts on a verdict like “safe” or “ready,” establish what it proves, what evidence supports it and what needs a separate check. Make sure the fixture reproduces the conditions that matter to that caller. For example, verifying a backup's checksum leaves open whether you can restore it.
+
 Record routine choices yourself. Ask the user who may reach a resource, what an unattended tool may read or publish and which risks they accept. This includes exclusions for [protected review topics](../babysit/SKILL.md#triage). Quote the decision in the journal and link it from `## Risk`. Recheck the issue body and `HEAD` before acting on an answer. If either moved, confirm the decision against the new state.
 
 ## 5. Grill
