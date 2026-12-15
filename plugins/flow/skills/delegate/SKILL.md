@@ -19,7 +19,9 @@ Read `orchestrator_capabilities` once per thread. Use the enabled account's exac
 | Codex | `reasoningEffort` | `auto` |
 | Antigravity | `thought_level` | `full-access` |
 
-For Daybreak Blue, check the exact Codex model's `cyberAccessProgram` options in `orchestrator_capabilities`. Set `target.options.cyberAccessProgram` to `"daybreakBlue"` when listed. A Sol model offering only `standard` can't take that assignment. Check the alias the same way. If neither offers it, report the gap.
+For Daybreak Blue, use `orchestrator_capabilities` with `search: "sol"` for discovery. The default list can omit older releases. On the selected Codex account, keep only versioned Sol IDs that list both `daybreakBlue` under `cyberAccessProgram` and `xhigh` under `reasoningEffort`. Pick the newest eligible release by version. If none qualifies, report the gap.
+
+Set `target.model` to that ID and `target.options.cyberAccessProgram` to `"daybreakBlue"` explicitly. For example, if `gpt-6.2-sol` offers only `standard` and `gpt-6-sol` is the newest eligible release, use `gpt-6-sol` at `xhigh`. Check the returned model and access option before counting the seat.
 
 Before the first Codex child, run `node <plugin-root>/scripts/codex-trust.mjs` with that account's `CODEX_HOME` and `codex` first on `PATH`. Codex silently skips untrusted hooks. Require exit 0. Otherwise stop Codex dispatch, show the listing and follow [Codex hook trust](reference.md#codex-hook-trust).
 

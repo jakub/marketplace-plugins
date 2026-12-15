@@ -36,7 +36,7 @@ Choose for quality first, speed second, cost last. Astra 6.3, Gemini 4 Neon, Opu
 
 Judge by what could go wrong. A one-line lease check can let an expired worker overwrite its replacement. Give that more thought than a mechanical rename across forty files. Keep max and ultra out of routine picks.
 
-For defensive security pair Mythos 5.2 and Daybreak Blue at xhigh. Prefer the newest Sol that offers Daybreak Blue on this host. Otherwise use `gpt-daybreak-blue-latest` if available. Report missing access or refusals and what they blocked. After two refusals stop and ask.
+For defensive security pair Mythos 5.2 and Daybreak Blue at xhigh. Use the newest versioned Sol that offers Daybreak Blue on this host. Daybreak access moves independently of the general Sol pick. Never substitute an alias or standard access. Report missing access or refusals and what they blocked. After two refusals stop and ask.
 
 ## Hosts
 

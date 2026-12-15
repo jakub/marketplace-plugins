@@ -9,7 +9,9 @@ Keep the charter short enough to choose a writer or reviewer without opening the
 
 ## 1. Candidates
 
-Check which models and efforts the host offers. In T3 Code use `orchestrator_capabilities`. Record disabled providers separately. Compare OpenAI, Anthropic and Google. Leave retired releases out of the picks even if they're still available. Check Daybreak access per model on the host, since an alias doesn't tell you which release runs behind it. Keep Haiku, max, ultra and Fireworks out of the picks unless the user asks. Record conversational preferences separately when comparable results are missing.
+Check which models and efforts the host offers. In T3 Code use `orchestrator_capabilities`. Record disabled providers separately. Compare OpenAI, Anthropic and Google. Leave retired releases out of the picks even if they're still available. Keep Haiku, max, ultra and Fireworks out of the picks unless the user asks. Record conversational preferences separately when comparable results are missing.
+
+Check Daybreak Blue separately with `delegate`. A new Sol can win the benchmarks before it offers Daybreak access. Keep the charter's eligibility rule independent of the benchmark winner and leave aliases out of the picks.
 
 Read the active choices in the charter and the evidence in `reference.md`. Keep the user's preferences for orchestration, taste, plan availability and specialist work. Ask about changes only after showing the evidence. For design, check [Code Arena WebDev](https://arena.ai/leaderboard?category=webdev) and [Design Arena](https://intelligence.ai/leaderboard/code/webapps) at the exact model and effort. Leave a missing rank or personal rating blank.
 

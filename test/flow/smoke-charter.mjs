@@ -81,6 +81,16 @@ try {
   assert.equal(charter.split('\n').filter((line) => line.trimEnd() === SEAT_MARKER).length, 1)
   ok('the charter carries exactly one seat marker')
 
+  for (const path of ['charter/charter.md', 'skills/delegate/SKILL.md', 'skills/rank-models/SKILL.md']) {
+    const guidance = readFileSync(join(ROOT, path), 'utf8')
+    assert.doesNotMatch(guidance, /gpt-daybreak-(?:blue|red)-latest/i, path)
+    if (path === 'skills/delegate/SKILL.md') {
+      assert.match(guidance, /target\.options\.cyberAccessProgram/)
+      assert.match(guidance, /daybreakBlue/)
+    }
+  }
+  ok('Daybreak guidance uses explicit access and excludes retired aliases')
+
   const GEMINI_LINE = '* Gemini has a broken `auto` permissions mode. Always spawn it Full Access instead.'
   assert.ok(charter.split('\n').map((line) => line.trimEnd()).includes(GEMINI_LINE), 'the charter lost the verbatim Gemini permissions line')
   const DELETED_TOOLS = [['flow', '_delegate'], ['delegate', '_to_'], ['delegation', '_'], ['seat', '.mjs'], ['seat', '-guard']].map((parts) => parts.join(''))
