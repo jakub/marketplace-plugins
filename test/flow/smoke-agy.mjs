@@ -195,25 +195,64 @@ try {
     ok('outside a child, delegate_task is denied without runtimeMode, with inherit, with full-access to anything but antigravity, without the marker on line 1, or with no role or one other than general, and allowed otherwise')
   }
 
-  section('a parent\'s call_mcp_tool cannot carry T3\'s two guarded tools')
+  section('a parent\'s call_mcp_tool and tool_call run the same delegate_task and merge rules')
   {
-    const delegate = { task: '<flow-child>\nReview the diff.', runtimeMode: 'full-access' }
+    const task = '<flow-child>\nReview the diff.'
+    const validAuto = { task, role: 'general', runtimeMode: 'auto', target: { providerInstanceId: 'codex' } }
+    const validAgy = { task, role: 'general', runtimeMode: 'full-access', target: { providerInstanceId: 'antigravity_antigravity_ultra' } }
+    const mcp = (ServerName, ToolName, Arguments, fields = {}) => guard(call('call_mcp_tool', { ServerName, ToolName, ...(Arguments === undefined ? {} : { Arguments }) }, fields))
+
+    // Valid lazy-loaded delegate_task calls (object and JSON-string Arguments, direct and via tool_call)
+    allowed(mcp('t3-code', 'delegate_task', validAuto), 'call_mcp_tool delegate_task auto')
+    allowed(mcp('t3-code', 'delegate_task', validAgy), 'call_mcp_tool delegate_task agy full-access')
+    allowed(mcp('t3-code', 'delegate_task', JSON.stringify(validAuto)), 'call_mcp_tool delegate_task JSON string Arguments')
+    allowed(mcp('t3-code', 'tool_call', { name: 'delegate_task', arguments: validAuto }), 'call_mcp_tool tool_call delegate_task')
+    allowed(guard(call('mcp_t3-code_tool_call', { name: 'delegate_task', arguments: validAgy })), 'direct mcp_t3-code_tool_call delegate_task')
+
+    // Invalid lazy-loaded delegate_task calls still get delegateTaskProblem's exact reasons
+    denied(mcp('t3-code', 'delegate_task', { task, role: 'general', runtimeMode: 'inherit' }), /^flow delegate_task \(runtimeMode\)/, 'call_mcp_tool delegate_task inherit')
+    denied(mcp('t3-code', 'delegate_task', { task, role: 'general', runtimeMode: 'full-access', target: { providerInstanceId: 'codex' } }), /^flow delegate_task \(full access\)/, 'call_mcp_tool delegate_task full-access codex')
+    denied(mcp('t3-code', 'delegate_task', { task, role: 'general', runtimeMode: 'auto', target: { providerInstanceId: 'antigravity_antigravity_ultra' } }), /^flow delegate_task \(Gemini\)/, 'call_mcp_tool delegate_task auto to agy')
+    denied(mcp('t3-code', 'delegate_task', { task, role: 'reviewer', runtimeMode: 'auto' }), /^flow delegate_task \(role\)/, 'call_mcp_tool delegate_task wrong role')
+    denied(mcp('t3-code', 'delegate_task', { task: 'Review the diff.', role: 'general', runtimeMode: 'auto' }), /^flow delegate_task \(child marker\)/, 'call_mcp_tool delegate_task missing marker')
+    denied(mcp('t3-code', 'delegate_task', undefined), /^flow delegate_task: the call could not be read/, 'call_mcp_tool delegate_task missing Arguments')
+    denied(mcp('t3-code', 'delegate_task', 'not-json'), /^flow delegate_task: the call could not be read/, 'call_mcp_tool delegate_task bad string Arguments')
+    denied(mcp('T3-Code', 'delegate_task', { task, role: 'general', runtimeMode: 'inherit' }), /^flow delegate_task \(runtimeMode\)/, 'call_mcp_tool T3-Code delegate_task checked')
+    denied(mcp('my-t3', 'delegate_task', undefined), /^flow delegate_task: the call could not be read/, 'call_mcp_tool my-t3 delegate_task checked')
+    denied(mcp('t3-code', 'tool_call', { name: 'delegate_task', arguments: { task: 'no marker', role: 'general', runtimeMode: 'auto' } }), /^flow delegate_task \(child marker\)/, 'call_mcp_tool tool_call delegate_task missing marker')
+    denied(guard(call('mcp_t3-code_tool_call', { name: 'delegate_task', arguments: { task, role: 'general', runtimeMode: 'inherit' } })), /^flow delegate_task \(runtimeMode\)/, 'direct mcp_t3-code_tool_call delegate_task inherit')
+
+    // Lazy-loaded pull_request_merge (direct and via tool_call) gets mergeToolDenialFor
+    const mergeArgs = { expectedHeadSha: SHA, number: 12, repository: 'o/r' }
+    denied(mcp('t3-code', 'pull_request_merge', mergeArgs, { cwd: managed, workspacePaths: [managed] }), /land-merge\.mjs/, 'call_mcp_tool pull_request_merge in managed repo')
+    denied(mcp('t3-code', 'mcp_t3-code_pull_request_merge', mergeArgs, { cwd: managed, workspacePaths: [managed] }), /land-merge\.mjs/, 'call_mcp_tool prefixed pull_request_merge in managed repo')
+    denied(mcp('t3-code', 'pull_request_merge', JSON.stringify(mergeArgs), { cwd: managed, workspacePaths: [managed] }), /land-merge\.mjs/, 'call_mcp_tool pull_request_merge JSON string in managed repo')
+    allowed(mcp('t3-code', 'pull_request_merge', mergeArgs, { cwd: plain, workspacePaths: [plain] }), 'call_mcp_tool pull_request_merge in plain repo')
+    denied(mcp('t3-code', 'pull_request_merge', { ...mergeArgs, repository: 'someone/else' }, { cwd: plain, workspacePaths: [plain] }), /from a session in a checkout of the repository it names/, 'call_mcp_tool pull_request_merge other repo')
+    denied(mcp('t3-code', 'pull_request_merge', mergeArgs, { cwd: undefined, workspacePaths: [] }), /named no working directory/, 'call_mcp_tool pull_request_merge no dir')
+    denied(mcp('t3-code', 'pull_request_merge', undefined, { cwd: plain, workspacePaths: [plain] }), /could not be read/, 'call_mcp_tool pull_request_merge missing Arguments')
+    denied(mcp('t3-code', 'tool_call', { name: 'pull_request_merge', arguments: mergeArgs }, { cwd: managed, workspacePaths: [managed] }), /land-merge\.mjs/, 'call_mcp_tool tool_call pull_request_merge in managed repo')
+    allowed(mcp('t3-code', 'tool_call', { name: 'pull_request_merge', arguments: mergeArgs }, { cwd: plain, workspacePaths: [plain] }), 'call_mcp_tool tool_call pull_request_merge in plain repo')
+    denied(guard(call('mcp_t3-code_tool_call', { name: 'pull_request_merge', arguments: mergeArgs }, { cwd: managed, workspacePaths: [managed] })), /land-merge\.mjs/, 'direct mcp_t3-code_tool_call pull_request_merge in managed repo')
+
+    // Unreadable or nested tool_call fails closed; unguarded tool_call and T3 tools run
+    denied(mcp('t3-code', 'tool_call', {}), /unreadable arguments/, 'call_mcp_tool tool_call missing name')
+    denied(mcp('t3-code', 'tool_call', { name: 'tool_call', arguments: { name: 'delegate_task' } }), /nested T3 `tool_call`/, 'call_mcp_tool nested tool_call')
+    denied(guard(call('mcp_t3-code_tool_call', { name: 'tool_call' })), /nested T3 `tool_call`/, 'direct nested mcp_t3-code_tool_call')
+    allowed(mcp('t3-code', 'tool_call', { name: 't3_thread_read', arguments: { threadId: 't1' } }), 'call_mcp_tool tool_call benign tool')
+    allowed(mcp('t3-code', 'tool_call', { name: 'pull_request_create', arguments: { body: 'mentions delegate_task and pull_request_merge' } }), 'call_mcp_tool tool_call PR body mentioning guarded tools')
+    allowed(mcp('t3-code', 'tool_search', { query: 'pull_request_merge' }), 'call_mcp_tool tool_search for pull_request_merge')
+
+    // Unrecognized, ambiguous or non-object envelopes still fail closed when naming guarded tools
+    const delegate = { task, runtimeMode: 'full-access' }
     for (const [args, tool] of [
-      [{ ServerName: 't3-code', ToolName: 'delegate_task', Arguments: delegate }, 'delegate_task'],
       [{ server: 't3-code', tool: 'pull_request_merge', arguments: { number: 12 } }, 'pull_request_merge'],
       [{ serverName: 't3_code', toolName: 'delegate_task' }, 'delegate_task'],
-      [{ ServerName: 't3-code', ToolName: 'mcp_t3-code_pull_request_merge' }, 'pull_request_merge'],
       [{ ToolName: 'delegate_task', Arguments: delegate }, 'delegate_task'],
-    ]) {
-      const reason = denied(guard(call('call_mcp_tool', args, { cwd: plain })), /^flow: `call_mcp_tool` would run T3's /, `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
-      assert.ok(reason.includes(`T3's ${tool} `) && reason.includes(`\`mcp_t3-code_${tool}\``), `the denial does not name mcp_t3-code_${tool}`)
-    }
-    for (const [args, tool] of [
       [{ ServerName: 't3-code', Name: 'delegate_task', Arguments: delegate }, 'delegate_task'],
       [{ Server: 't3-code', Tool: 'pull_request_merge' }, 'pull_request_merge'],
       [{ target: { server: 't3-code', name: 'delegate_task' }, input: delegate }, 'delegate_task'],
       [{ name: 'mcp_t3-code_delegate_task' }, 'delegate_task'],
-      [{ ServerName: 'T3-Code', ToolName: 'delegate_task' }, 'delegate_task'],
       [{ ServerName: '', ToolName: 'delegate_task', Arguments: delegate }, 'delegate_task'],
       [{ server: '', tool: 'pull_request_merge' }, 'pull_request_merge'],
       [{ serverName: '', toolName: 'delegate_task' }, 'delegate_task'],
@@ -222,10 +261,9 @@ try {
       [{ ServerName: ['other'], ToolName: 'delegate_task' }, 'delegate_task'],
       [{ ServerName: 'other', server: 't3-code', tool: 'delegate_task' }, 'delegate_task'],
       [{ ServerName: 'other', serverName: '', ToolName: 'pull_request_merge' }, 'pull_request_merge'],
-      [{ ServerName: 'my-t3', ToolName: 'delegate_task' }, 'delegate_task'],
     ]) {
-      const reason = denied(guard(call('call_mcp_tool', args)), /^flow: `call_mcp_tool` would run T3's /, `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
-      assert.ok(reason.includes(`\`mcp_t3-code_${tool}\``), `the denial does not name mcp_t3-code_${tool}`)
+      const reason = denied(guard(call('call_mcp_tool', args, { cwd: plain })), /^flow: `call_mcp_tool` would run T3's /, `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
+      assert.ok(reason.includes(`T3's ${tool} `) && reason.includes(`\`mcp_t3-code_${tool}\``), `the denial does not name mcp_t3-code_${tool}`)
     }
     for (const args of ['delegate_task', ['t3-code', 'delegate_task'], 7, true]) {
       denied(guard(rawCall('call_mcp_tool', args)), /^flow: this `call_mcp_tool` call's arguments could not be read/, `call_mcp_tool with arguments ${JSON.stringify(args)}`)
@@ -239,7 +277,7 @@ try {
       { ServerName: 'other', ToolName: 'x', Arguments: { via: 't3-code', call: 'delegate_task' } },
       { ServerName: '', ToolName: 'read_issue' },
     ]) allowed(guard(call('call_mcp_tool', args)), `call_mcp_tool ${JSON.stringify(args).slice(0, 60)}`)
-    ok('outside a child, call_mcp_tool is denied when its arguments name T3\'s delegate_task or pull_request_merge under any key, or are no object, with a reason naming the mcp_t3-code_ tool; the one such call that runs carries a server key (ServerName, server, serverName) and every one it carries holds a name that is not T3\'s, whatever the rest of its arguments say, so an empty or missing server name vouches for nothing; a call that names neither tool runs')
+    ok('outside a child, call_mcp_tool with Antigravity\'s ServerName/ToolName/Arguments envelope unpacks T3\'s delegate_task, pull_request_merge and tool_call through the same guards (and direct mcp_t3-code_tool_call does too); unrecognized, ambiguous or non-object envelopes still fail closed when naming either guarded tool; non-T3 servers and other T3 tools run')
   }
 
   section('merges read the payload\'s directory, never the hook\'s')

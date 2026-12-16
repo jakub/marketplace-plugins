@@ -31,15 +31,18 @@
 //                         string's JSON. The tool is the word right after `acp-mcp-call`, so a
 //                         search that names both words (`rg -e acp-mcp-call -e delegate_task`)
 //                         runs.
-//   mcpCallProblem        a parent on Antigravity: `call_mcp_tool` aimed at the same two tools is
-//                         refused for the same reason. Its argument names have not been read from
-//                         a live payload, so the call is refused when its arguments are no object,
-//                         or name either tool anywhere in their JSON. The one call let through
-//                         with such a name is another server's, told by its server keys alone
-//                         (ServerName, server, serverName): it carries at least one, and each one
-//                         it carries holds a name that is not T3's. An empty or missing server
-//                         name vouches for nothing, and what the rest of the arguments say, a
-//                         docs query about T3 for one, changes nothing.
+//   resolveMcpCall        a parent on Antigravity: `call_mcp_tool` with Antigravity's standard
+//                         `ServerName` + `ToolName` + `Arguments` envelope is unpacked so T3's
+//                         `delegate_task`, `pull_request_merge` and `tool_call` run through the
+//                         same rules as direct MCP calls instead of being blanket-denied when
+//                         Antigravity lazy-loads T3's MCP tools. A non-T3 server or another T3
+//                         tool runs. An unrecognized or ambiguous envelope (missing/empty/non-string
+//                         ServerName or ToolName, conflicting server keys, non-object input) falls
+//                         back to refusing any payload that names either guarded tool unless its
+//                         server keys prove it is not T3's.
+//   resolveT3ToolCall     unpacks T3's deferred-tool dispatcher (`tool_call`, `{ name, arguments }`)
+//                         so `delegate_task` and `pull_request_merge` behind `tool_call` get the
+//                         same checks, and unreadable or nested `tool_call` payloads fail closed.
 //   shellText             the text a call hands a shell, so an adapter can put it through every
 //                         shell rule: the shell tool's command, and input written to a shell that
 //                         is already running (Codex `write_stdin`, Antigravity `manage_task` with
@@ -325,14 +328,52 @@ export function acpCallProblem({ host, command }) {
   return null
 }
 
-export function mcpCallProblem(toolInput) {
-  if (!plainObject(toolInput)) return 'flow: this `call_mcp_tool` call\'s arguments could not be read, so it is denied.'
+function parseJsonObject(value) {
+  if (plainObject(value)) return value
+  if (typeof value !== 'string') return null
+  try {
+    const parsed = JSON.parse(value)
+    return plainObject(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function resolveT3ToolCall(rawArgs) {
+  const inner = parseJsonObject(rawArgs)
+  if (inner === null || typeof inner.name !== 'string' || inner.name === '') {
+    return { error: 'flow: this T3 `tool_call` call has unreadable arguments, so it is denied.' }
+  }
+  const target = t3Tool('antigravity', inner.name) ?? inner.name
+  if (target === 'tool_call') {
+    return { error: 'flow: nested T3 `tool_call` cannot be checked, so it is denied.' }
+  }
+  if (target === 'delegate_task' || target === 'pull_request_merge') {
+    return { tool: target, args: parseJsonObject(inner.arguments) }
+  }
+  return { tool: null }
+}
+
+export function resolveMcpCall(toolInput) {
+  if (!plainObject(toolInput)) return { error: 'flow: this `call_mcp_tool` call\'s arguments could not be read, so it is denied.' }
+  const standard = typeof toolInput.ServerName === 'string' && toolInput.ServerName !== '' &&
+    typeof toolInput.ToolName === 'string' && toolInput.ToolName !== '' &&
+    toolInput.server === undefined && toolInput.serverName === undefined
+  if (standard) {
+    if (!/t3/i.test(toolInput.ServerName)) return { tool: null }
+    const direct = t3Tool('antigravity', toolInput.ToolName) ?? toolInput.ToolName
+    if (direct === 'delegate_task' || direct === 'pull_request_merge') {
+      return { tool: direct, args: parseJsonObject(toolInput.Arguments) }
+    }
+    if (direct === 'tool_call') return resolveT3ToolCall(toolInput.Arguments)
+    return { tool: null }
+  }
   const text = JSON.stringify(toolInput)
   const tool = [...GUARDED_T3].find((name) => text.includes(name))
-  if (tool === undefined) return null
+  if (tool === undefined) return { tool: null }
   const servers = ['ServerName', 'server', 'serverName'].map((key) => toolInput[key]).filter((value) => value !== undefined)
   const elsewhere = servers.length > 0 && servers.every((name) => typeof name === 'string' && name !== '' && !/t3/i.test(name))
-  return elsewhere ? null : detourProblem('antigravity', tool, '`call_mcp_tool`')
+  return elsewhere ? { tool: null } : { error: detourProblem('antigravity', tool, '`call_mcp_tool`') }
 }
 
 const detourProblem = (host, tool, via) =>

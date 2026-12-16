@@ -8,7 +8,8 @@
 //     from lib/child-policy.mjs. A child's delegate_task and pull_request_merge are off its MCP
 //     allowlist, so the parent and merge-tool rules below never run in a child.
 //   - Outside a child, delegateTaskProblem on T3's delegate_task, mergeToolDenialFor on T3's
-//     pull_request_merge, and mcpCallProblem on call_mcp_tool, which reaches either tool by name.
+//     pull_request_merge, resolveT3ToolCall on T3's tool_call, and resolveMcpCall on call_mcp_tool
+//     so lazy-loaded T3 MCP calls get the same delegate_task and pull_request_merge rules.
 //   - In every session, on the text a call hands a shell (child-policy's shellText: run_command's
 //     CommandLine, and the Input that manage_task's send_input or send_command_input writes to a
 //     running task): the backlog and git rules (lib/git-policy.mjs), the managed-repo merge rule
@@ -31,7 +32,7 @@
 // error is a deny that names it. A call it cannot read is denied too, unlike Claude's catch-all,
 // because agy fails closed on its own hooks and an allow here would be the only open path.
 //
-// A call that is no child's and is no shell, edit or call_mcp_tool call and neither of T3's two
+// A call that is no child's and is no shell, edit or call_mcp_tool call and none of T3's guarded
 // tools is allowed after stdin and one env read, with no policy module loaded.
 
 const SHELLS = new Set(['run_command', 'manage_task', 'send_command_input'])
@@ -50,7 +51,7 @@ async function decide(input) {
   const tool = t3Tool('antigravity', toolName)
   const shell = SHELLS.has(toolName)
   const edit = EDITS.has(toolName)
-  if (!child && !shell && !edit && toolName !== MCP_CALL && tool !== 'delegate_task' && tool !== 'pull_request_merge') return null
+  if (!child && !shell && !edit && toolName !== MCP_CALL && tool !== 'delegate_task' && tool !== 'pull_request_merge' && tool !== 'tool_call') return null
 
   if (child) {
     const { childCallProblem } = await import('../../lib/child-policy.mjs')
@@ -63,9 +64,18 @@ async function decide(input) {
     if (cwd === null) return NO_DIRECTORY
     const { mergeToolDenialFor } = await import('../../lib/hook-policy.mjs')
     return mergeToolDenialFor({ cwd, repository: plainObject(toolInput) ? toolInput.repository : undefined })
-  } else if (toolName === MCP_CALL) {
-    const { mcpCallProblem } = await import('../../lib/child-policy.mjs')
-    return mcpCallProblem(toolInput)
+  } else if (tool === 'tool_call' || toolName === MCP_CALL) {
+    const { delegateTaskProblem, resolveMcpCall, resolveT3ToolCall } = await import('../../lib/child-policy.mjs')
+    const resolved = tool === 'tool_call' ? resolveT3ToolCall(toolInput) : resolveMcpCall(toolInput)
+    if (resolved.error) return resolved.error
+    if (resolved.tool === 'delegate_task') return delegateTaskProblem(resolved.args)
+    if (resolved.tool === 'pull_request_merge') {
+      if (!plainObject(resolved.args)) return 'flow: this `pull_request_merge` call\'s arguments could not be read, so it is denied.'
+      if (cwd === null) return NO_DIRECTORY
+      const { mergeToolDenialFor } = await import('../../lib/hook-policy.mjs')
+      return mergeToolDenialFor({ cwd, repository: resolved.args.repository })
+    }
+    return null
   }
   if (shell) return shellProblem(toolName, toolInput, cwd)
   if (edit) return editProblem(toolInput)
