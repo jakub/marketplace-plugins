@@ -1,0 +1,30 @@
+diff --git a/plugins/council/skills/council/SKILL.md b/plugins/council/skills/council/SKILL.md
+index 5dbea8c..d38257a 100644
+--- a/plugins/council/skills/council/SKILL.md
++++ b/plugins/council/skills/council/SKILL.md
+@@ -81,6 +81,25 @@ from a realistic error. Check examples against the actual interface. A CLI
+ might also need someone to test pipelines and exit codes. A touch interface
+ might need a judge to try the smallest supported screen with one hand.
+
++### Optional duties for keeping scope honest
++
++Assign either, both or neither to existing members as the work warrants.
++Honor explicit requests. Keep the domain specialists and the agreed rubric.
++
++- **YAGNI cynic.** When a proposal adds speculative features, abstractions
++  or unrelated cleanup, ask what breaks if each addition goes away. If a
++  simpler approach works, name the cut and show which requirements it still
++  meets. Check why safeguards exist before proposing their removal. Line
++  count alone proves nothing.
++- **Pedant.** When requirements interact or repeated rounds risk drift, trace
++  each agreed outcome and constraint to evidence at each stage. Mark it met,
++  unmet or unverified. Flag work outside the brief and goals quietly dropped or
++  redefined. Use the original request plus approved changes as the standard.
++
++Recheck proposed cuts and fixes against that standard before accepting them.
++For a resumable CSV export, the cynic might drop a registry for hypothetical
++formats. The pedant still wants proof that resuming never duplicates a row.
++
+ ## Dispatch
+
+ Before dispatch, send Pip's summons with the roster and assignments, or his

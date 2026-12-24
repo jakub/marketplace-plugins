@@ -20,6 +20,9 @@ LOCAL MODIFICATIONS
     patches/0002-council-modes.patch
         Adapt the workflow to the request, including cross-critique, independent
         prototypes and shared scoring bands tailored to each experiment.
+    patches/0003-scope-checks.patch
+        Let members challenge unnecessary work and verify the agreed goals
+        when the brief calls for either check.
 
 RE-SYNCING
 ----------
@@ -29,10 +32,11 @@ RE-SYNCING
     2. From the repo root, run
        git apply plugins/council/patches/0001-scope-and-herald.patch
        git apply plugins/council/patches/0002-council-modes.patch
+       git apply plugins/council/patches/0003-scope-checks.patch
     3. When updating upstream, refresh the pin and regenerate any patch
        that stops applying.
 
-Verify by replaying both patches on a fresh upstream copy in a scratch directory.
+Verify by replaying all patches on a fresh upstream copy in a scratch directory.
 Diff the resulting skills/ tree against the vendored one. They must be byte-identical.
 
 ---------------------------------------------------------------------------
