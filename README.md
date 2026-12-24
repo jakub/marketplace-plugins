@@ -35,10 +35,20 @@ The installer above pins Flow to a commit. For the writing, plans and journey sk
 | **flow** | `flow@jakub` | Plan a change with `prep`, open a reviewed PR with `issue`, handle feedback with `babysit` and merge with `land`. |
 | **grill** | `grill@jakub` | Used by `prep` to hammer out the issue design. Vendored from [Matt Pocock's skills](https://github.com/mattpocock/skills) (MIT). |
 | **writing** | `writing@jakub` | [Technical writing](plugins/writing/skills/technical-writing/SKILL.md) for issues, PRs, review replies, docs, and decisions. Inspired by [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack). |
-| **council** | `council@jakub` | Say "council" for one member each from OpenAI, Anthropic and Google, or "Full Council" for two each. Ask for a review, a [hillclimb panel](plugins/council/skills/council/judging.md), competing designs with cross-critique or independent working prototypes. Pip announces the assignments and results in chat. Vendored from [Theo Browne's tstack](https://github.com/t3dotgg/tstack) (MIT). |
+| **council** | `council@jakub` | Say "council" for one member each from OpenAI, Anthropic and Google, or "Full Council" for two each. Ask for a review, a [hillclimb panel](plugins/council/skills/council/judging.md), competing designs with cross-critique or independent working prototypes. [Prototype](plugins/council/skills/prototype/SKILL.md) adds a second round for each author. Pip announces the assignments and results in chat. Vendored from [Theo Browne's tstack](https://github.com/t3dotgg/tstack) (MIT). |
 | **gripe** | `gripe@jakub` | A circular filing cabinet for the agents. If they hit friction during a task, repeat errors, or are just unhappy about something, they're encouraged to file a gripe, or where possible, a Claude or Codex hook does it for them. |
 | **journey** | `journey@jakub` | [Journey](plugins/journey/skills/journey/SKILL.md) turns a development session into an original interactive portfolio story and gives you a prompt for each proposed improvement. |
 | **plans** | `plans@jakub` | Three skills for HTML output. <br><br>`show` picks where a visual goes: a Sketch in chat, an Inline render in the T3 thread, or a published Document.<br><br>`doc` writes explainer pages, such as plans, reviews and reports, in the Field guide style, with illustrated examples, short animations and optional questions that return one markdown response, then builds and browser-checks them.<br><br>`publish` drives the [`plans`](https://github.com/jakub/plans) CLI to publish  artifacts on a self-hosted `plansd` server, under one delivery policy.<br><br>`publish` needs the `plans` CLI (`go install github.com/jakub/plans/cmd/plans@latest`), an API URL and token you configure yourself (there is no default server), and Node for `doc`, plus Chromium for its browser checks. |
+
+## prototype
+
+Use `$prototype` in Codex or `/council:prototype` in Claude Code. Ask for the outcome and leave the design open.
+
+> $prototype Build a daily intelligence briefing from these feeds. I have five minutes to catch up. Make it easy to check a story against its sources.
+
+In T3 Code you can also supply existing thread links and ask, “These were blind builds. Let everyone finish, then have each author try the other originals and build a separate second edition.”
+
+The default three authors leave six working versions to compare. Each decides what to borrow and explains what they passed over. Ask `council` for one round if you only want independent builds. Ask separately for a vote if you want fresh judges to pick a winner.
 
 ## journey
 

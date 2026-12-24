@@ -23,16 +23,22 @@ LOCAL MODIFICATIONS
     patches/0003-scope-checks.patch
         Let members challenge unnecessary work and verify the agreed goals
         when the brief calls for either check.
+    patches/0004-prototype.patch
+        Add the local prototype skill for blind builds followed by separate
+        second editions. Route two-round requests there from council.
 
 RE-SYNCING
 ----------
 
-    1. Start with a fresh plugins/council/skills/council/ containing only
-       SKILL.md from the pinned tstack/skills/council/ directory.
-    2. From the repo root, run
+    1. Start with an empty plugins/council/skills/ in a scratch directory.
+       Copy the pinned tstack/skills/council/SKILL.md into its council/
+       subdirectory. The patches create all other files, including prototype/.
+    2. Copy plugins/council/patches/ alongside skills/ in that tree.
+       From the scratch root, run
        git apply plugins/council/patches/0001-scope-and-herald.patch
        git apply plugins/council/patches/0002-council-modes.patch
        git apply plugins/council/patches/0003-scope-checks.patch
+       git apply plugins/council/patches/0004-prototype.patch
     3. When updating upstream, refresh the pin and regenerate any patch
        that stops applying.
 

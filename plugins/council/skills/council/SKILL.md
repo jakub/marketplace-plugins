@@ -15,7 +15,10 @@ and having a fresh panel compare the results.
 - **Judge** a hillclimb, score an artifact or vote between candidates. Read
   [judging.md](judging.md) to build the rubric for this experiment.
 - **Design** competing approaches, cross-critique them and recommend one.
-- **Prototype** independent, runnable alternatives when asked to build them.
+- **Prototype** independent, runnable alternatives in one round by default.
+  If the user wants authors to try each other's originals and build separate
+  second editions, hand the whole experiment to [prototype](../prototype/SKILL.md)
+  before dispatch. It can also pick up existing blind builds.
 
 For another job, decide what each member must return, how much independence
 the task needs and how to combine the answers. For example, investigators
