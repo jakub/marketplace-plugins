@@ -26,7 +26,7 @@ for manifest in plugins/*/.antigravity-plugin/plugin.json; do
 done
 ```
 
-The installer above pins Flow to a commit. For the writing and plans skills, add the absolute path to this checkout's `plugins` directory as an entry in `~/.gemini/config/plugins.json` with `"include_only": ["writing", "plans"]`. That filter keeps the checkout's copy of Flow from loading alongside the pinned one. Each T3 Antigravity account has its own config directory. Link its `plugins.json` to the shared file if the account should use the same set.
+The installer above pins Flow to a commit. For the writing, plans and journey skills, add the absolute path to this checkout's `plugins` directory as an entry in `~/.gemini/config/plugins.json` with `"include_only": ["writing", "plans", "journey"]`. That filter keeps the checkout's copy of Flow from loading alongside the pinned one. Each T3 Antigravity account has its own config directory. Link its `plugins.json` to the shared file if the account should use the same set.
 
 ## Plugins
 
@@ -37,7 +37,16 @@ The installer above pins Flow to a commit. For the writing and plans skills, add
 | **writing** | `writing@jakub` | [Technical writing](plugins/writing/skills/technical-writing/SKILL.md) for issues, PRs, review replies, docs, and decisions. Inspired by [Lauren Tan's pstack](https://github.com/cursor/plugins/tree/main/pstack). |
 | **council** | `council@jakub` | Say "council" for one member each from OpenAI, Anthropic and Google, or "Full Council" for two each. Ask for a review, a [hillclimb panel](plugins/council/skills/council/judging.md), competing designs with cross-critique or independent working prototypes. Pip announces the assignments and results in chat. Vendored from [Theo Browne's tstack](https://github.com/t3dotgg/tstack) (MIT). |
 | **gripe** | `gripe@jakub` | A circular filing cabinet for the agents. If they hit friction during a task, repeat errors, or are just unhappy about something, they're encouraged to file a gripe, or where possible, a Claude or Codex hook does it for them. |
+| **journey** | `journey@jakub` | [Journey](plugins/journey/skills/journey/SKILL.md) turns a development session into an original interactive portfolio story and gives you a prompt for each proposed improvement. |
 | **plans** | `plans@jakub` | Three skills for HTML output. <br><br>`show` picks where a visual goes: a Sketch in chat, an Inline render in the T3 thread, or a published Document.<br><br>`doc` writes explainer pages, such as plans, reviews and reports, in the Field guide style, with illustrated examples, short animations and optional questions that return one markdown response, then builds and browser-checks them.<br><br>`publish` drives the [`plans`](https://github.com/jakub/plans) CLI to publish  artifacts on a self-hosted `plansd` server, under one delivery policy.<br><br>`publish` needs the `plans` CLI (`go install github.com/jakub/plans/cmd/plans@latest`), an API URL and token you configure yourself (there is no default server), and Node for `doc`, plus Chromium for its browser checks. |
+
+## journey
+
+Use `/journey` after a session, or point it at a particular piece of work. Claude Code namespaces plugin skills as `/journey:journey`. In Codex, use `$journey`. Try “Tell the story of how we went from losing nineteen writes to finding the one that still went missing.” Journey checks the evidence and builds a standalone HTML feature around the decisions you and the agents made. Each story gets its own art direction, independent of Plans.
+
+Near the end, Journey looks for friction worth fixing. It checks related Gripe reports when available, looks for existing checks and gives you a prompt for each fix you could hand to a fresh agent. You choose which to run and whether to share the story. Neither Gripe nor Plans is required.
+
+Inspired by [Matt Pocock’s retro](https://github.com/mattpocock/skills/tree/main/skills/engineering/retro) and Lauren Tan’s [reflect](https://github.com/cursor/plugins/tree/main/pstack/skills/reflect) and [ketchup-video](https://github.com/cursor/plugins/tree/main/pstack/skills/ketchup-video) in pstack.
 
 ## writing
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Journey"
+  short_description: "Tell a visual engineering story and design fixes for next time"
+  default_prompt: "Use $journey to tell the story of the work we just did and give me a prompt for each improvement."
