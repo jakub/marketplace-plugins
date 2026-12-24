@@ -17,6 +17,9 @@ LOCAL MODIFICATIONS
     patches/0001-scope-and-herald.patch
         Choose three or six judges, derive their roles from the review scope
         and add Pip's chat announcements and scorecards in skills/council/herald.md.
+    patches/0002-council-modes.patch
+        Adapt the workflow to the request, including cross-critique, independent
+        prototypes and shared scoring bands tailored to each experiment.
 
 RE-SYNCING
 ----------
@@ -25,10 +28,11 @@ RE-SYNCING
        SKILL.md from the pinned tstack/skills/council/ directory.
     2. From the repo root, run
        git apply plugins/council/patches/0001-scope-and-herald.patch
+       git apply plugins/council/patches/0002-council-modes.patch
     3. When updating upstream, refresh the pin and regenerate any patch
        that stops applying.
 
-Verify by replaying the patch on a fresh upstream copy in a scratch directory.
+Verify by replaying both patches on a fresh upstream copy in a scratch directory.
 Diff the resulting skills/ tree against the vendored one. They must be byte-identical.
 
 ---------------------------------------------------------------------------

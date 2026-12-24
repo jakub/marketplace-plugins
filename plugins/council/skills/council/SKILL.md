@@ -1,23 +1,44 @@
 ---
 name: council
-description: Convene independent reviewers when the user asks for council (three judges) or Full Council (six), including hillclimb judging.
+description: Use when the user asks for council (three members) or Full Council (six) to review, judge a hillclimb, debate designs, prototype or collaborate on another task.
 ---
 
 # Council
 
-## Work out what needs judging
+## Decide what the council owes the user
 
-Before each round, read the request, the applicable requirements and the work
-itself. For a change, compare the full diff to its base and follow affected
-callers through to what people see. For a proposal, trace the decisions and
-their consequences. For blind judging, use only the supplied brief and exhibits.
+Infer the job from the requested outcome. Pick the roster separately. The
+user can combine stages, like proposing architectures, building two of them
+and having a fresh panel compare the results.
+
+- **Review** existing work for specific defects, omissions and improvements.
+- **Judge** a hillclimb, score an artifact or vote between candidates. Read
+  [judging.md](judging.md) to build the rubric for this experiment.
+- **Design** competing approaches, cross-critique them and recommend one.
+- **Prototype** independent, runnable alternatives when asked to build them.
+
+For another job, decide what each member must return, how much independence
+the task needs and how to combine the answers. For example, investigators
+can test competing explanations and bring back the observation that separates
+them. Use plain language. No mode keyword is required. Stay read-only unless
+the request authorizes changes. Use scores only where they help the decision.
+For **every 1–10 score**, including code review, read [judging.md](judging.md)
+and send every judge the same bands and task-specific examples before scoring.
+
+## Work out the scope
+
+First read the request and applicable requirements. Set any judging criteria
+before inspecting contenders. Then examine the work itself. For a change,
+compare the full diff to its base and follow affected callers through to
+what people see. For a proposal, trace the decisions and their consequences.
+For blind judging, use only the supplied brief and exhibits.
 
 Map each promise, affected audience, material failure mode and scoring criterion
 to a concrete question and the evidence that could settle it. Check for
 requirements the diff leaves unimplemented. Respect exclusions. Name missing
 evidence. Ask only when an open decision would change the review.
 
-Before an implementation audit, address outstanding PR comments, fix known
+For a review of an implementation, address outstanding PR comments, fix known
 issues and run relevant checks within your authority. Update the questions
 to cover the resulting diff. Leave a frozen candidate, a read-only request
 or work being discarded alone.
@@ -26,7 +47,7 @@ or work being discarded alone.
 
 Read [herald.md](herald.md) for Pip’s thread announcements and judging bench.
 
-Use high reasoning effort for each delegate. Pick the roster by name.
+Use high reasoning effort for each delegate.
 
 - **Council** by default seats Astra 6.3, Opus 5.6 and Gemini 4 Neon.
 - **Full Council** adds Sol 6.2, Fable 5.2 and Gemini 4 Carbon. Select this
@@ -40,15 +61,19 @@ silently change the voters, threshold or comparison baseline.
 
 In T3 Code, use `orchestrator_capabilities` to resolve the selected models
 and effort. Elsewhere, check the host's subagent tools. If a required seat
-is unavailable, have Pip name the vacancy and stop. Don't substitute,
-shrink the roster or count two copies of a model.
+is unavailable before dispatch, have Pip name the vacancy and stop. Don't
+substitute, shrink the roster or count two copies of a model. If a member
+drops out after dispatch, keep independent work going. Report the missing
+contribution and leave any decision that depends on it open.
 
 Design the roles from the questions. Honor explicit assignments. Group related
 questions into distinct specialties that fit this particular job. Give every
-question a lead. Combine related duties if needed. With more judges than
-questions, have them test the same claim independently in different ways.
-Check coverage before dispatch. If a lead is non-blocking, give a required judge
-the check too. Never start from fixed roles or tie a specialty to a provider.
+question a lead. Combine related duties if needed. With more members than
+questions, test the same claim independently in different ways. For competing
+solutions, give everyone the whole problem. Keep specialties as extra checks
+on each complete answer so they don't dictate the designs.
+Check coverage before dispatch. If a lead is non-blocking, give a required
+member the check too. Never start from fixed roles or tie a specialty to a provider.
 
 For an API or developer tool, assign a **DX & DevRel** lead. Have them follow
 a developer from discovery through the documented first success and recovery
@@ -56,14 +81,71 @@ from a realistic error. Check examples against the actual interface. A CLI
 might also need someone to test pipelines and exit codes. A touch interface
 might need a judge to try the smallest supported screen with one hand.
 
-Use the caller's method and rubric. For code reviews the default is a score
-out of 10 from each delegate. Before dispatch, send Pip's summons with the
-roster and assignments, or his callback for a repeat round. Start one delegate
-per member in parallel with `delegate_task` in T3 Code or the host equivalent.
-Use independent batches if concurrency is limited. Give each the complete
-brief, scope, evidence, scoring rules and their specific questions in plain
-language. Everyone independently reviews the whole scope and scores the full
-rubric. A specialty adds depth. Keep review and feedback read-only.
+## Dispatch
+
+Before dispatch, send Pip's summons with the roster and assignments, or his
+callback for a repeat round. Start the active members of each stage in parallel
+with `delegate_task` in T3 Code or the host equivalent. Use independent
+batches if concurrency is limited. Give each the complete brief, scope,
+evidence, their specific questions, allowed actions and expected deliverable.
+Include the relevant instructions below in the first prompt.
+
+### Review or judge
+
+Keep delegates read-only. Each independently reviews the whole scope and
+scores the full rubric when scoring. For code review, ask for a score out of
+10 by default. Follow the caller's method when supplied.
+
+When called to judge a hillclimb round, return the result to the experiment.
+Never start another optimization or review loop from a judging request.
+
+When asked to run the hillclimb, use the project's hillclimb workflow and
+bring the council in for the agreed judgments. Without a project workflow,
+agree on the workload, method and stopping rule, establish a baseline, then
+test isolated attempts under the same conditions. Accept only verified
+improvements that pass the agreed checks.
+
+### Design and cross-critique
+
+1. Have each member independently propose the architecture they'd ship.
+   Share the same constraints and comparison criteria. Withhold rival ideas
+   and your preferred answer. Require a concrete data flow, key assumptions,
+   operating costs, failure recovery and the hardest decision to undo.
+2. Collect the proposals before sharing them. Send each author the other
+   proposals. Have them identify each rival's strongest advantage, a concrete
+   case where it breaks or wins, and what they'd change in their own plan.
+   Let authors respond to material objections. Preserve real disagreement.
+3. Check the decisive claims against the evidence. Compare the revised
+   options on the same criteria. Pick one, explain the tradeoff and say
+   what evidence would change the recommendation. Keep this advisory unless
+   the user also requested implementation.
+
+### Build independent prototypes
+
+Honor the requested number of builds. By default each member builds one.
+For fewer builds than members, assign the remaining members to independent
+evaluation after the builds are ready. For three builds with Full Council,
+choose one builder per provider by fit and use the other three as evaluators.
+For more builds than members, run additional isolated batches. Give builders
+the same starting revision, use case, fixtures, constraints and acceptance
+checks. Keep rival work private until handoff.
+
+For unattended work, settle consequential choices up front. Choose reversible
+details yourself and record assumptions. Compare prototypes directly unless
+asked to score them. For scoring, use the supplied rubric or derive a
+provisional one from the brief before builds start. An exploratory comparison
+doesn't change an existing hillclimb agreement.
+
+Use a separate worktree and branch per builder (`isolation: "worktree"` in
+T3 Code), or a separate directory per standalone prototype. Isolate build
+outputs, test data, ports and services. Each builder owns a complete runnable
+path. Ask for a distinct approach, run instructions, a working example, a
+failure check and known limits.
+
+Verify each result against the same task. Preserve all variants separately.
+Return a comparison with a working path or verified private preview for each
+completed variant, checks and any partial results. If a judging round follows,
+use fresh independent judges. Don't merge, publish or deploy by default.
 
 ## Check the returns
 
@@ -74,13 +156,6 @@ for it. Treat a late result as feedback and do not record its score.
 
 Check the answers against the original questions. Pursue missed checks or
 report them as unverified. Summarize findings, disagreements and next steps.
-
-For hillclimbs, keep blind votes separate from scores for the accepted build.
-Give blind judges fresh contexts without candidate identities, other votes,
-prior marks or Pip’s commentary.
-Reveal results only after the ballots close. Apply the agreed aggregation,
-guards, acceptance and stop rules. Report a tie as a tie unless the rules
-resolve it. Return the result to the experiment. Don't start a separate fix loop.
 
 For ordinary code review, count each full pass as one round. When authorized
 to fix, address findings you agree with and request a fresh round until all

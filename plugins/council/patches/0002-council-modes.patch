@@ -1,0 +1,314 @@
+diff --git a/plugins/council/skills/council/SKILL.md b/plugins/council/skills/council/SKILL.md
+index 42640d0..5dbea8c 100644
+--- a/plugins/council/skills/council/SKILL.md
++++ b/plugins/council/skills/council/SKILL.md
+@@ -1,23 +1,44 @@
+ ---
+ name: council
+-description: Convene independent reviewers when the user asks for council (three judges) or Full Council (six), including hillclimb judging.
++description: Use when the user asks for council (three members) or Full Council (six) to review, judge a hillclimb, debate designs, prototype or collaborate on another task.
+ ---
+
+ # Council
+
+-## Work out what needs judging
++## Decide what the council owes the user
+
+-Before each round, read the request, the applicable requirements and the work
+-itself. For a change, compare the full diff to its base and follow affected
+-callers through to what people see. For a proposal, trace the decisions and
+-their consequences. For blind judging, use only the supplied brief and exhibits.
++Infer the job from the requested outcome. Pick the roster separately. The
++user can combine stages, like proposing architectures, building two of them
++and having a fresh panel compare the results.
++
++- **Review** existing work for specific defects, omissions and improvements.
++- **Judge** a hillclimb, score an artifact or vote between candidates. Read
++  [judging.md](judging.md) to build the rubric for this experiment.
++- **Design** competing approaches, cross-critique them and recommend one.
++- **Prototype** independent, runnable alternatives when asked to build them.
++
++For another job, decide what each member must return, how much independence
++the task needs and how to combine the answers. For example, investigators
++can test competing explanations and bring back the observation that separates
++them. Use plain language. No mode keyword is required. Stay read-only unless
++the request authorizes changes. Use scores only where they help the decision.
++For **every 1–10 score**, including code review, read [judging.md](judging.md)
++and send every judge the same bands and task-specific examples before scoring.
++
++## Work out the scope
++
++First read the request and applicable requirements. Set any judging criteria
++before inspecting contenders. Then examine the work itself. For a change,
++compare the full diff to its base and follow affected callers through to
++what people see. For a proposal, trace the decisions and their consequences.
++For blind judging, use only the supplied brief and exhibits.
+
+ Map each promise, affected audience, material failure mode and scoring criterion
+ to a concrete question and the evidence that could settle it. Check for
+ requirements the diff leaves unimplemented. Respect exclusions. Name missing
+ evidence. Ask only when an open decision would change the review.
+
+-Before an implementation audit, address outstanding PR comments, fix known
++For a review of an implementation, address outstanding PR comments, fix known
+ issues and run relevant checks within your authority. Update the questions
+ to cover the resulting diff. Leave a frozen candidate, a read-only request
+ or work being discarded alone.
+@@ -26,7 +47,7 @@ or work being discarded alone.
+
+ Read [herald.md](herald.md) for Pip’s thread announcements and judging bench.
+
+-Use high reasoning effort for each delegate. Pick the roster by name.
++Use high reasoning effort for each delegate.
+
+ - **Council** by default seats Astra 6.3, Opus 5.6 and Gemini 4 Neon.
+ - **Full Council** adds Sol 6.2, Fable 5.2 and Gemini 4 Carbon. Select this
+@@ -40,15 +61,19 @@ silently change the voters, threshold or comparison baseline.
+
+ In T3 Code, use `orchestrator_capabilities` to resolve the selected models
+ and effort. Elsewhere, check the host's subagent tools. If a required seat
+-is unavailable, have Pip name the vacancy and stop. Don't substitute,
+-shrink the roster or count two copies of a model.
++is unavailable before dispatch, have Pip name the vacancy and stop. Don't
++substitute, shrink the roster or count two copies of a model. If a member
++drops out after dispatch, keep independent work going. Report the missing
++contribution and leave any decision that depends on it open.
+
+ Design the roles from the questions. Honor explicit assignments. Group related
+ questions into distinct specialties that fit this particular job. Give every
+-question a lead. Combine related duties if needed. With more judges than
+-questions, have them test the same claim independently in different ways.
+-Check coverage before dispatch. If a lead is non-blocking, give a required judge
+-the check too. Never start from fixed roles or tie a specialty to a provider.
++question a lead. Combine related duties if needed. With more members than
++questions, test the same claim independently in different ways. For competing
++solutions, give everyone the whole problem. Keep specialties as extra checks
++on each complete answer so they don't dictate the designs.
++Check coverage before dispatch. If a lead is non-blocking, give a required
++member the check too. Never start from fixed roles or tie a specialty to a provider.
+
+ For an API or developer tool, assign a **DX & DevRel** lead. Have them follow
+ a developer from discovery through the documented first success and recovery
+@@ -56,14 +81,71 @@ from a realistic error. Check examples against the actual interface. A CLI
+ might also need someone to test pipelines and exit codes. A touch interface
+ might need a judge to try the smallest supported screen with one hand.
+
+-Use the caller's method and rubric. For code reviews the default is a score
+-out of 10 from each delegate. Before dispatch, send Pip's summons with the
+-roster and assignments, or his callback for a repeat round. Start one delegate
+-per member in parallel with `delegate_task` in T3 Code or the host equivalent.
+-Use independent batches if concurrency is limited. Give each the complete
+-brief, scope, evidence, scoring rules and their specific questions in plain
+-language. Everyone independently reviews the whole scope and scores the full
+-rubric. A specialty adds depth. Keep review and feedback read-only.
++## Dispatch
++
++Before dispatch, send Pip's summons with the roster and assignments, or his
++callback for a repeat round. Start the active members of each stage in parallel
++with `delegate_task` in T3 Code or the host equivalent. Use independent
++batches if concurrency is limited. Give each the complete brief, scope,
++evidence, their specific questions, allowed actions and expected deliverable.
++Include the relevant instructions below in the first prompt.
++
++### Review or judge
++
++Keep delegates read-only. Each independently reviews the whole scope and
++scores the full rubric when scoring. For code review, ask for a score out of
++10 by default. Follow the caller's method when supplied.
++
++When called to judge a hillclimb round, return the result to the experiment.
++Never start another optimization or review loop from a judging request.
++
++When asked to run the hillclimb, use the project's hillclimb workflow and
++bring the council in for the agreed judgments. Without a project workflow,
++agree on the workload, method and stopping rule, establish a baseline, then
++test isolated attempts under the same conditions. Accept only verified
++improvements that pass the agreed checks.
++
++### Design and cross-critique
++
++1. Have each member independently propose the architecture they'd ship.
++   Share the same constraints and comparison criteria. Withhold rival ideas
++   and your preferred answer. Require a concrete data flow, key assumptions,
++   operating costs, failure recovery and the hardest decision to undo.
++2. Collect the proposals before sharing them. Send each author the other
++   proposals. Have them identify each rival's strongest advantage, a concrete
++   case where it breaks or wins, and what they'd change in their own plan.
++   Let authors respond to material objections. Preserve real disagreement.
++3. Check the decisive claims against the evidence. Compare the revised
++   options on the same criteria. Pick one, explain the tradeoff and say
++   what evidence would change the recommendation. Keep this advisory unless
++   the user also requested implementation.
++
++### Build independent prototypes
++
++Honor the requested number of builds. By default each member builds one.
++For fewer builds than members, assign the remaining members to independent
++evaluation after the builds are ready. For three builds with Full Council,
++choose one builder per provider by fit and use the other three as evaluators.
++For more builds than members, run additional isolated batches. Give builders
++the same starting revision, use case, fixtures, constraints and acceptance
++checks. Keep rival work private until handoff.
++
++For unattended work, settle consequential choices up front. Choose reversible
++details yourself and record assumptions. Compare prototypes directly unless
++asked to score them. For scoring, use the supplied rubric or derive a
++provisional one from the brief before builds start. An exploratory comparison
++doesn't change an existing hillclimb agreement.
++
++Use a separate worktree and branch per builder (`isolation: "worktree"` in
++T3 Code), or a separate directory per standalone prototype. Isolate build
++outputs, test data, ports and services. Each builder owns a complete runnable
++path. Ask for a distinct approach, run instructions, a working example, a
++failure check and known limits.
++
++Verify each result against the same task. Preserve all variants separately.
++Return a comparison with a working path or verified private preview for each
++completed variant, checks and any partial results. If a judging round follows,
++use fresh independent judges. Don't merge, publish or deploy by default.
+
+ ## Check the returns
+
+@@ -75,13 +157,6 @@ for it. Treat a late result as feedback and do not record its score.
+ Check the answers against the original questions. Pursue missed checks or
+ report them as unverified. Summarize findings, disagreements and next steps.
+
+-For hillclimbs, keep blind votes separate from scores for the accepted build.
+-Give blind judges fresh contexts without candidate identities, other votes,
+-prior marks or Pip’s commentary.
+-Reveal results only after the ballots close. Apply the agreed aggregation,
+-guards, acceptance and stop rules. Report a tie as a tie unless the rules
+-resolve it. Return the result to the experiment. Don't start a separate fix loop.
+-
+ For ordinary code review, count each full pass as one round. When authorized
+ to fix, address findings you agree with and request a fresh round until all
+ required delegates are satisfied. Recheck coverage against the original scope
+diff --git a/plugins/council/skills/council/herald.md b/plugins/council/skills/council/herald.md
+index bc561ac..8e984c1 100644
+--- a/plugins/council/skills/council/herald.md
++++ b/plugins/council/skills/council/herald.md
+@@ -12,8 +12,13 @@ for supper. Play him completely straight. Address the user as “my liege” or
+ Before each round, send one short progress message in the parent thread.
+ Give the full summons on the first round only. Use a fenced text block for
+ the drawing, then a proclamation about the actual question and one line per
+-delegate. Keep the plumed hat, epaulettes, sash,
+-boots and royal standard. Give him a fresh line every time.
++delegate. Keep the plumed hat, epaulettes, sash, boots and royal standard.
++Give him a fresh line every time.
++
++Match the ceremony to the job. Summon architects to defend proposals and
++commission builders to produce working alternatives. When nobody is scoring
++or voting, skip the paddles. Announce the actual recommendation or the
++prototypes ready to inspect. Leave unfinished work visibly unfinished.
+
+ ```text
+         ,~))
+diff --git a/plugins/council/skills/council/judging.md b/plugins/council/skills/council/judging.md
+new file mode 100644
+index 0000000..55c0805
+--- /dev/null
++++ b/plugins/council/skills/council/judging.md
+@@ -0,0 +1,103 @@
++# Build the judging panel
++
++Start with what the user wants to improve. A score should explain why one
++attempt serves that purpose better and what to try next.
++
++## Set the rubric before seeing the contenders
++
++1. Read the brief, intended audience, baseline, real tasks and constraints.
++   Identify the decision the marks will support. A vote between two designs,
++   a quality score for a build and a timed benchmark answer different questions.
++2. For each goal, name a distinct criterion, the evidence judges will inspect
++   and what weak, good and exceptional look like on this task. Make each point
++   count once. Separate hard failures from qualities that can trade off.
++3. Show the proposed rubric with its scale, weights, aggregation, minimum
++   improvement, guards, tie and missing-data rules, and stopping condition as
++   applicable. Use the experiment's agreement. Resolve open choices with the
++   owner before starting a hillclimb. Never invent a target or round limit.
++4. Keep the rubric, judges, fixtures and method fixed across comparable rounds.
++   Reuse an agreed rubric as written. If the task changes enough to need new
++   marks, agree on the revision and rescore the baseline before comparing.
++   Keep new observations outside the historical score until then.
++
++## Calibrate every 1–10 score
++
++Put this scale in every judge's brief, including ordinary code reviews.
++Use the caller's explicit scale if supplied. Fill gaps with compatible
++examples without shifting agreed boundaries. Apply identical anchors across
++the panel. Judge against the brief, even if every candidate belongs in the
++same band.
++
++| Mark | Meaning | Example for checkout error recovery |
++| --- | --- | --- |
++| 1–2 | Broken or harmful. The core task fails. | Retrying charges twice or the retry is blocked. |
++| 3–4 | Serious friction. Success needs a workaround. | The shopper must restart and re-enter the order. |
++| 5–6 | Competent. The common path works with some friction. | Retry works but the message gives little guidance. |
++| 7–8 | Polished. Common failures are handled well. | Clear recovery steps preserve the order. Focus recovery distinguishes 8. |
++| 9 | Exceptional for this audience. Hard cases work too. | After a lost reply, the shopper sees the verified order status and a safe next action. |
++| 10 | Exemplary across the agreed scope. No material weakness remains. | All agreed recovery cases pass, including interrupted retries and assistive input, with no remaining confusion in the tested journeys. |
++
++For each criterion, replace the example column with brief, observable anchors
++for this task. Spell out what earns the extra point within each pair. For
++example, a duplicate charge earns 1, a blocked retry with no lost data earns
++2. A clear retry that loses focus earns 7, one that restores focus earns 8.
++Use whole marks unless agreed otherwise. Aggregates can be fractional.
++Cite the observation behind the mark and what would earn the next band.
++Reserve 10 for demonstrated coverage. Missing evidence gets no mark.
++
++Keep first marks independent. When judges land in different bands, check
++whether they applied different definitions or saw different behavior. Resolve
++factual mistakes with evidence and preserve genuine differences of judgment.
++Don't negotiate the marks toward a consensus.
++
++## Choose dimensions for a new rubric
++
++Use these prompts when designing the rubric. For an existing agreement,
++keep every agreed dimension and its anchors. Report any additional observations
++as unscored notes. For vote-only tasks use these questions to inform the vote
++without adding numeric marks.
++
++For a web page, include distinct **UI**, **UX** and **accessibility (a11y)**
++scores. Ground each in the page's purpose. On a checkout, UI could measure
++how clearly the total and primary action stand out. UX could test whether a
++failed payment preserves the basket. Accessibility could test keyboard order,
++focus recovery, labels, error announcements, contrast and reflow.
++
++For visual work, judge **taste**. Use the taste skill if available within
++the brief. In all cases name the intended feel and the audience.
++Choose relevant subcriteria and give each a mark with a concrete observation.
++Consider typography, type hierarchy, pairing, measure, kerning and tracking,
++rhythm and spacing, alignment, composition, information architecture, color,
++imagery, interaction feedback, motion and restraint. Put them under the right
++dimension or score taste separately. Avoid counting the same flaw twice.
++
++A magazine cover might hinge on the kerning of the masthead and the tension
++between type and image. A dense dashboard might hinge on scan order, grouping
++and whether the eye finds an incident before a decorative chart. Ask each
++judge which choice gives the work its character and which edit would improve it.
++
++Adapt just as deliberately outside visual work. A developer tool might score
++time to first useful output, discoverability and recovery from a bad flag.
++For a throughput hillclimb, keep the measured rate and units. Check completed
++work and errors. Don't replace measurements with an opinion poll.
++
++## Collect evidence and report
++
++Give every judge the same rubric and equivalent evidence. Inspect the actual
++work at the agreed sizes and states. Point to the screen, interaction, command
++or trace behind each mark. A screenshot can't establish keyboard behavior or
++a screen reader announcement. Mark unsupported checks unverified and apply
++the missing-data rule. Never turn missing evidence into a pass.
++
++For blind comparisons, use fresh contexts and neutral labels. Keep the key,
++authors, other votes, past scores and Pip's commentary out of the briefs.
++After voting closes, decode each ballot with its own key. Keep preference
++votes separate from scores on the accepted build.
++
++Show Pip's paddles for each judge's overall mark or vote. Follow with a compact
++breakdown of criterion scores by judge, the agreed result, movement against
++the comparable baseline, guard failures and the strongest disagreement.
++If the rubric has no overall score, show the individual marks without making
++one up. Compute any totals from the raw marks before rounding. Report ties
++and incomplete panels as such unless the agreement resolves them. Return
++the evidence, decision and most promising next experiment to the caller.

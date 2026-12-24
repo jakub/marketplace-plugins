@@ -1,7 +1,7 @@
 {
   "name": "council",
   "version": "0.1.0",
-  "description": "Council summons three high-effort reviewers across OpenAI, Anthropic and Google. Full Council seats six. Assignments follow the brief and Pip announces the results in chat. Vendored from Theo Browne's tstack (MIT).",
+  "description": "Council brings together three members across OpenAI, Anthropic and Google, or six for Full Council. Review work, judge hillclimbs, debate designs or build independent prototypes. Vendored from Theo Browne's tstack (MIT).",
   "author": {
     "name": "jakub"
   }
