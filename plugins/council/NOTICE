@@ -14,18 +14,22 @@ vendored: flow's stages already cover its PR, babysit and takeover skills.
 LOCAL MODIFICATIONS
 -------------------
 
-None. SKILL.md is byte-for-byte upstream, and there is no patches/ directory. A local
-change goes in as patches/0001-<slug>.patch, as in grill. Record it here.
+    patches/0001-scope-and-herald.patch
+        Choose three or six judges, derive their roles from the review scope
+        and add Pip's chat announcements and scorecards in skills/council/herald.md.
 
 RE-SYNCING
 ----------
 
-    1. Copy tstack/skills/council/SKILL.md over skills/council/SKILL.md
-    2. Apply any patches under patches/ in order, from the repo root
-    3. Update the commit SHA above
+    1. Start with a fresh plugins/council/skills/council/ containing only
+       SKILL.md from the pinned tstack/skills/council/ directory.
+    2. From the repo root, run
+       git apply plugins/council/patches/0001-scope-and-herald.patch
+    3. When updating upstream, refresh the pin and regenerate any patch
+       that stops applying.
 
-Verify by diffing against a fresh upstream copy: with no patches, the two files must be
-byte-identical.
+Verify by replaying the patch on a fresh upstream copy in a scratch directory.
+Diff the resulting skills/ tree against the vendored one. They must be byte-identical.
 
 ---------------------------------------------------------------------------
 
